@@ -1,0 +1,53 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        dotnet-version: ['8.0.x']
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: ${{ matrix.dotnet-version }}
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Build
+      run: dotnet build --configuration Release --no-restore
+
+    - name: Run SDK-free tests
+      run: dotnet test --project nx_worker/tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj --configuration Release --no-build --verbosity normal
+
+    - name: Run API tests
+      run: dotnet test --project nx_worker/tests/Modelryx.NX.ApiTests/Modelryx.NX.ApiTests.csproj --configuration Release --no-build --verbosity normal
+
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Analyze code style
+      run: dotnet build --configuration Release -p:EnforceCodeStyleInBuild=true
+      continue-on-error: true

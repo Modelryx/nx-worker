@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Modelryx.NX.Api/Modelryx.NX.Api.csproj" />
+    <ProjectReference Include="../../src/Modelryx.NX.Adapter/Modelryx.NX.Adapter.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Modelryx.NX.FakeAdapter/Modelryx.NX.FakeAdapter.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
+

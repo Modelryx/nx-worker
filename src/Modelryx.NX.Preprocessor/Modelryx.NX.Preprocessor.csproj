@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NxOpenDirectory Condition="'$(NxOpenDirectory)' == ''">$(MODELRYX_NXOPEN_DIR)</NxOpenDirectory>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(NxOpenDirectory)/NXOpen.dll') and Exists('$(NxOpenDirectory)/NXOpen.UF.dll')">
+    <DefineConstants>$(DefineConstants);MODELRYX_NXOPEN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Modelryx.NX.Automation/Modelryx.NX.Automation.csproj" /></ItemGroup>
+  <ItemGroup Condition="Exists('$(NxOpenDirectory)/NXOpen.dll') and Exists('$(NxOpenDirectory)/NXOpen.UF.dll')">
+    <Reference Include="NXOpen"><HintPath>$(NxOpenDirectory)/NXOpen.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="NXOpen.UF"><HintPath>$(NxOpenDirectory)/NXOpen.UF.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="NXOpen.Utilities"><HintPath>$(NxOpenDirectory)/NXOpen.Utilities.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>
+

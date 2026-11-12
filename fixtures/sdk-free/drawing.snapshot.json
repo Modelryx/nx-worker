@@ -1,0 +1,44 @@
+{
+  "source_filename": "fixture-drawing.prt",
+  "system_version": "unlicensed-sdk-free-fixture",
+  "document_type": "drawing",
+  "display_name": "Fixture Drawing",
+  "part_number": "NX-DRAWING-001",
+  "revision": "A",
+  "description": "Synthetic multi-sheet drawing fixture",
+  "units": "millimeter",
+  "physical": null,
+  "expressions": [],
+  "features": [],
+  "occurrences": [],
+  "drawing_sheets": [
+    {
+      "id": "sheet:1",
+      "name": "Sheet 1",
+      "page": 1,
+      "width_mm": 420.0,
+      "height_mm": 297.0,
+      "view_count": 3,
+      "title_block_attributes": { "DRAWING_NO": "NX-DRAWING-001", "REV": "A" }
+    },
+    {
+      "id": "sheet:2",
+      "name": "Sheet 2",
+      "page": 2,
+      "width_mm": 420.0,
+      "height_mm": 297.0,
+      "view_count": 1,
+      "title_block_attributes": { "DRAWING_NO": "NX-DRAWING-001", "REV": "A" }
+    }
+  ],
+  "warnings": [],
+  "work_part": "fixture-drawing.prt",
+  "display_part": "fixture-drawing.prt",
+  "pmi": [
+    { "id": "pmi:datum-a", "type": "DATUM", "text": "DATUM A" }
+  ],
+  "drawing_entities": [
+    { "id": "dimension:1", "type": "DIMENSION", "page": 1, "text": "25 ±0.05", "value": 25.0, "unit": "mm", "view": "Front" },
+    { "id": "annotation:1", "type": "ANNOTATION", "page": 2, "text": "REMOVE BURRS" }
+  ]
+}

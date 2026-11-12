@@ -1,0 +1,379 @@
+"""Opt-in live qualification: creates two named test Items using generated NX geometry."""
+
+import argparse
+import hashlib
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server-url", required=True)
+    parser.add_argument("--fixture-directory", required=True, type=Path)
+    parser.add_argument("--timeout", type=int, default=600)
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parents[2]
+    fixture = args.fixture_directory.resolve()
+    if (repo / "nx_worker/artifacts").resolve() not in fixture.parents:
+        raise ValueError("Use synthetic fixtures generated under nx_worker/artifacts")
+    spec = json.loads((fixture / "fixture.json").read_text())
+    assert spec["provenance"].startswith("Generated 10x20x30 mm block;")
+    files = {
+        name: (fixture / name).read_bytes() for name in (spec["root"], spec["child"])
+    }
+    source_hashes = {
+        name: hashlib.sha256(data).hexdigest() for name, data in files.items()
+    }
+    run_id = uuid.uuid4().hex
+    evidence = repo / "nx_worker/artifacts" / ("server-publication-" + run_id)
+    evidence.mkdir()
+    report = {
+        "server": args.server_url,
+        "fixture": str(fixture),
+        "checks": [],
+        "sourceHashes": source_hashes,
+    }
+
+    def save(name, data):
+        (evidence / name).write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def check(condition, message):
+        report["checks"].append({"check": message, "passed": bool(condition)})
+        save("checks.json", report)
+        if not condition:
+            raise AssertionError(message)
+
+    credentials = {}
+    for env_file in (repo / ".env", repo / "server/.env"):
+        if env_file.exists():
+            for line in env_file.read_text(encoding="utf-8-sig").splitlines():
+                key, separator, value = line.partition("=")
+                if separator and key.strip() in {
+                    "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
+                    "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
+                }:
+                    credentials[key.strip()] = value.strip().strip('"').strip("'")
+    with httpx.Client(
+        base_url=args.server_url.rstrip("/"), timeout=45, follow_redirects=False
+    ) as client:
+
+        def request(method, path, **kwargs):
+            if (
+                not path.startswith("/")
+                or path.startswith("//")
+                or urlsplit(path).netloc
+            ):
+                raise ValueError(
+                    "Authenticated requests must stay on the selected server"
+                )
+            response = client.request(method, path, **kwargs)
+            if response.is_error:
+                raise RuntimeError(
+                    f"{method} {path}: HTTP {response.status_code}: {response.text[:1500]}"
+                )
+            return response
+
+        try:
+            login = request(
+                "POST",
+                "/api/v1/auth/login",
+                json={
+                    "username": os.environ.get(
+                        "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
+                        credentials.get("PARTFORGE_BOOTSTRAP_ADMIN_USERNAME", "admin"),
+                    ),
+                    "password": os.environ.get(
+                        "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
+                        credentials.get("PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
+                    ),
+                },
+            ).json()
+            client.headers["Authorization"] = "Bearer " + login["access_token"]
+            del login
+            workers = request("GET", "/api/v1/admin/cad-workers/status").json()
+            save("worker-status.json", workers)
+            nx = workers["nx"]
+            check(
+                nx["availability"] == "ONLINE",
+                "Server reaches its configured NX worker",
+            )
+            check(
+                nx["capabilities"].get("nativeProcessingQualified") is True
+                or nx["capabilities"].get("development", {}).get("enabled") is True,
+                "NX worker advertises processing without changing qualification flags",
+            )
+            staged = request(
+                "POST",
+                "/api/v1/staging",
+                json={
+                    "client_staging_id": str(uuid.uuid4()),
+                    "operation": "CREATE_ITEM",
+                    "files": [
+                        {
+                            "logical_path": name,
+                            "filename": name,
+                            "byte_size": len(data),
+                            "sha256": source_hashes[name],
+                            "mime_type": "application/octet-stream",
+                        }
+                        for name, data in files.items()
+                    ],
+                },
+            ).json()
+            report["stagingId"] = staged["id"]
+            save("checks.json", report)
+            rows = {row["logical_path"]: row for row in staged["files"]}
+            for name, data in files.items():
+                request(
+                    "PUT",
+                    rows[name]["upload_url"],
+                    content=data,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+            root_file, child_file = rows[spec["root"]]["id"], rows[spec["child"]]["id"]
+            revision = {
+                "revision_code": "A",
+                "cad_system": "Siemens NX",
+                "native_format": "PRT",
+            }
+            root_number, child_number = "NX-QA-ASM-" + run_id, "NX-QA-PART-" + run_id
+            proposal = request(
+                "PUT",
+                f"/api/v1/staging/{staged['id']}/proposal",
+                json={
+                    "expected_snapshot_version": staged["snapshot_version"],
+                    "operation": "CREATE_ITEM",
+                    "item": {
+                        "item_number": root_number,
+                        "name": "NX publication qualification assembly",
+                        "item_type": "ASSEMBLY",
+                    },
+                    "revision": revision,
+                    "artifacts": [
+                        {
+                            "client_artifact_id": str(uuid.uuid4()),
+                            "owner_staged_file_id": None,
+                            "artifact_type": "CAD_ASSEMBLY",
+                            "name": "Generated qualification assembly",
+                            "classification": "AUTHORITATIVE",
+                            "relation_type": "SPECIFICATION",
+                            "is_primary": True,
+                            "files": [
+                                {
+                                    "staged_file_id": root_file,
+                                    "reference_name": "MODEL",
+                                    "role": "PRIMARY",
+                                },
+                                {
+                                    "staged_file_id": child_file,
+                                    "reference_name": spec["child"],
+                                    "role": "SECONDARY",
+                                },
+                            ],
+                        },
+                        {
+                            "client_artifact_id": str(uuid.uuid4()),
+                            "owner_staged_file_id": child_file,
+                            "artifact_type": "CAD_MODEL",
+                            "name": "Generated qualification block",
+                            "classification": "AUTHORITATIVE",
+                            "relation_type": "SPECIFICATION",
+                            "is_primary": True,
+                            "files": [
+                                {
+                                    "staged_file_id": child_file,
+                                    "reference_name": "MODEL",
+                                    "role": "PRIMARY",
+                                }
+                            ],
+                        },
+                    ],
+                    "identity_decisions": [
+                        {"staged_file_id": root_file, "decision": "CREATE_NEW"},
+                        {
+                            "staged_file_id": child_file,
+                            "decision": "CREATE_NEW",
+                            "item": {
+                                "item_number": child_number,
+                                "name": "NX publication qualification block",
+                                "item_type": "PART",
+                            },
+                            "revision": revision,
+                        },
+                    ],
+                    "bom": [
+                        {
+                            "parent_staged_file_id": root_file,
+                            "child_staged_file_id": child_file,
+                            "instance_name": placement["name"],
+                            "quantity": 1,
+                            "transform": placement["transform"],
+                        }
+                        for placement in spec["placements"]
+                    ],
+                },
+            ).json()
+            validation = request(
+                "POST", f"/api/v1/staging/{staged['id']}/validate"
+            ).json()
+            save("staging-validation.json", validation)
+            ready = request(
+                "POST",
+                f"/api/v1/staging/{staged['id']}/ready",
+                json={"expected_snapshot_version": proposal["snapshot_version"]},
+            ).json()
+            commit_payload = {
+                "snapshot_version": ready["snapshot_version"],
+                "commit_id": str(uuid.uuid4()),
+            }
+            committed = request(
+                "POST", f"/api/v1/uploads/{staged['id']}/commit", json=commit_payload
+            ).json()
+            save("commit.json", committed)
+            report.update(
+                {
+                    "rootItemNumber": root_number,
+                    "childItemNumber": child_number,
+                    "rootRevisionId": committed["revision_id"],
+                }
+            )
+            save("checks.json", report)
+            print(
+                "Committed qualification Items: " + root_number + ", " + child_number,
+                flush=True,
+            )
+            root_revision = committed["revision_id"]
+            before = request("GET", f"/api/v1/revisions/{root_revision}/bom").json()
+            save("bom-before.json", before)
+
+            def bom_identity(bom):
+                return sorted(
+                    (
+                        row["id"],
+                        row["child_revision"]["id"],
+                        row["occurrence_key"],
+                        row["quantity"],
+                        row["transform"],
+                    )
+                    for row in bom["occurrences"]
+                )
+
+            check(
+                len(before["occurrences"]) == 2
+                and len({row["child_revision"]["id"] for row in before["occurrences"]})
+                == 1,
+                "Two repeated placements reference one explicit managed child revision",
+            )
+            repeated_commit = request(
+                "POST", f"/api/v1/uploads/{staged['id']}/commit", json=commit_payload
+            ).json()
+            check(
+                repeated_commit["content_snapshot_id"]
+                == committed["content_snapshot_id"]
+                and repeated_commit["revision_id"] == root_revision,
+                "Commit retry is idempotent",
+            )
+            revision_ids = {
+                row["child_revision"]["id"] for row in before["occurrences"]
+            } | {root_revision}
+            deadline, previous = time.monotonic() + args.timeout, None
+            while True:
+                jobs = [
+                    job
+                    for revision_id in revision_ids
+                    for job in request(
+                        "GET", f"/api/v1/revisions/{revision_id}/processing-jobs"
+                    ).json()
+                ]
+                save("processing-jobs.json", jobs)
+                states = sorted(
+                    (job["revision_id"], job["state"], job["stage"]) for job in jobs
+                )
+                if states != previous:
+                    print("Processing: " + json.dumps(states), flush=True)
+                    previous = states
+                if any(job["state"] in {"FAILED", "CANCELLED"} for job in jobs):
+                    raise AssertionError("Processing failed; see processing-jobs.json")
+                if len(jobs) == len(revision_ids) and all(
+                    job["state"] == "SUCCEEDED" for job in jobs
+                ):
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Publication did not finish before the qualification deadline"
+                    )
+                time.sleep(2)
+            check(
+                all(job["type"] == "NX_TO_PARTFORGE" for job in jobs),
+                "Both native documents use NX processing",
+            )
+            after = request("GET", f"/api/v1/revisions/{root_revision}/bom").json()
+            save("bom-after.json", after)
+            check(
+                bom_identity(before) == bom_identity(after),
+                "Publication preserves committed child revisions, occurrence identities and transforms",
+            )
+            for revision_id in revision_ids:
+                metadata = request(
+                    "GET", f"/api/v1/revisions/{revision_id}/metadata"
+                ).json()
+                save(revision_id + "-metadata.json", metadata)
+                check(
+                    metadata["current"]["source_system"] == "siemens_nx",
+                    "Published metadata retains native NX provenance",
+                )
+                artifacts = request(
+                    "GET", f"/api/v1/item-revisions/{revision_id}/artifacts"
+                ).json()
+                save(revision_id + "-artifacts.json", artifacts)
+                manifests = [
+                    (relation["artifact"], file)
+                    for relation in artifacts
+                    for file in relation["artifact"]["files"]
+                    if file["original_filename"] == "siemens_nx.result-manifest.json"
+                ]
+                check(
+                    len(manifests) == 1,
+                    "Immutable worker result manifest is published once per native document",
+                )
+                artifact, file = manifests[0]
+                check(
+                    artifact["classification"] == "DERIVED"
+                    and artifact["derived_from_artifact_id"] is not None,
+                    "Result manifest keeps derived-to-authoritative lineage",
+                )
+                data = request("GET", file["download_url"]).content
+                check(
+                    len(data) == file["byte_size"]
+                    and hashlib.sha256(data).hexdigest() == file["sha256"],
+                    "Authenticated manifest download matches its stored size and SHA-256",
+                )
+                save(revision_id + "-result-manifest.json", json.loads(data))
+            check(
+                all(
+                    hashlib.sha256((fixture / name).read_bytes()).hexdigest() == digest
+                    for name, digest in source_hashes.items()
+                ),
+                "Local generated CAD sources retain their hashes",
+            )
+            report["passed"] = True
+        except Exception as error:
+            report["passed"] = False
+            report["error"] = str(error)
+            raise
+        finally:
+            save("checks.json", report)
+            print("Evidence: " + str(evidence), flush=True)
+    print(
+        "PASS: live server-to-NX publication and managed BOM qualification", flush=True
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,40 @@
+{
+  "source_filename": "fixture-part.prt",
+  "system_version": "unlicensed-sdk-free-fixture",
+  "document_type": "part",
+  "display_name": "Fixture Part",
+  "part_number": "NX-PART-001",
+  "revision": "A",
+  "description": "Synthetic part fixture",
+  "units": "inch",
+  "physical": {
+    "volume_mm3": 16387.064,
+    "surface_area_mm2": 6451.6,
+    "mass_kg": 0.1278,
+    "density_kg_m3": 7800.0,
+    "material": "Steel",
+    "bounds": {
+      "min": { "x_mm": -25.4, "y_mm": -12.7, "z_mm": 0.0 },
+      "max": { "x_mm": 25.4, "y_mm": 12.7, "z_mm": 12.7 }
+    },
+    "center_of_mass": { "x_mm": 0.0, "y_mm": 0.0, "z_mm": 6.35 }
+  },
+  "expressions": [
+    { "name": "p0", "formula": "2.0", "value": 2.0, "unit": "in", "is_user_expression": true }
+  ],
+  "features": [
+    { "id": "feature:extrude", "name": "EXTRUDE(1)", "type": "EXTRUDE", "suppressed": false },
+    { "id": "feature:hole", "name": "HOLE(1)", "type": "HOLE", "suppressed": false }
+  ],
+  "occurrences": [],
+  "drawing_sheets": [],
+  "warnings": [],
+  "work_part": "fixture-part.prt",
+  "display_part": "fixture-part.prt",
+  "topology": { "solid_count": 1, "sheet_body_count": 0, "face_count": 10, "edge_count": 24, "vertex_count": 16 },
+  "bodies": [
+    { "id": "body:1", "name": "BLOCK", "kind": "solid", "visible": true, "layer_visible": true }
+  ],
+  "pmi": [],
+  "drawing_entities": []
+}

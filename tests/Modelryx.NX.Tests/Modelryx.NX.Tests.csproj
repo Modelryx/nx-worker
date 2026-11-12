@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Modelryx.NX.Core/Modelryx.NX.Core.csproj" />
+    <ProjectReference Include="../../src/Modelryx.NX.Automation/Modelryx.NX.Automation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Modelryx.NX.Adapter/NxMainThreadContext.cs" Link="NxMainThreadContext.cs" />
+  </ItemGroup>
+</Project>
+

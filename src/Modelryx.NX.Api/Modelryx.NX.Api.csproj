@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup><ProjectReference Include="../Modelryx.NX.Core/Modelryx.NX.Core.csproj" /></ItemGroup>
+</Project>
+

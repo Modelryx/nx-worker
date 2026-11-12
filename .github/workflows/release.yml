@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Build Release
+      run: dotnet build --configuration Release --no-restore
+
+    - name: Create Release Notes
+      id: release_notes
+      run: |
+        VERSION=${GITHUB_REF#refs/tags/}
+        echo "version=$VERSION" >> $GITHUB_OUTPUT
+        cat > release-notes.md << 'EOF'
+        # Modelryx NX Worker Release ${{ env.VERSION }}
+
+        ## What's Included
+        - Modelryx.NX.Adapter - NX adapter for job processing
+        - Modelryx.NX.Api - REST API server
+        - Modelryx.NX.Core - Core normalization and validation
+        - Modelryx.NX.Automation - SDK-free automation layer
+        - Modelryx.NX.Cli - Command-line interface
+        - Modelryx.NX.Preprocessor - Preprocessing utilities
+
+        ## Supported .NET Runtime
+        - .NET 8.0 or later
+
+        For detailed release notes, see [CHANGELOG.md](CHANGELOG.md)
+        EOF
+
+    - name: Create GitHub Release
+      uses: actions/create-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ github.ref }}
+        release_name: Modelryx NX Worker ${{ steps.release_notes.outputs.version }}
+        body_path: release-notes.md
+        draft: false
+        prerelease: false

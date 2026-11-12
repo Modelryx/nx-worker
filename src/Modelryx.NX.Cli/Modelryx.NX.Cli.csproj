@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Modelryx.NX.Core/Modelryx.NX.Core.csproj" /></ItemGroup>
+</Project>
+
