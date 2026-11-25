@@ -36,10 +36,10 @@ jobs:
       run: dotnet build --configuration Release --no-restore
 
     - name: Run SDK-free tests
-      run: dotnet test --project tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj --configuration Release --no-build --verbosity normal
+      run: dotnet test tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj --configuration Release --no-build --verbosity normal
 
     - name: Run API tests
-      run: dotnet test --project tests/Modelryx.NX.ApiTests/Modelryx.NX.ApiTests.csproj --configuration Release --no-build --verbosity normal
+      run: dotnet test tests/Modelryx.NX.ApiTests/Modelryx.NX.ApiTests.csproj --configuration Release --no-build --verbosity normal
 
   code-quality:
     name: Code Quality Checks
