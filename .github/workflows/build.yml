@@ -74,4 +74,16 @@ jobs:
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v3
       with:
-        wait-for-processing: true
+        output: codeql-results
+        # Enable this repository variable after enabling GitHub Code Security.
+        upload: ${{ vars.CODEQL_UPLOAD_RESULTS == 'true' && 'always' || 'never' }}
+        upload-database: false
+        wait-for-processing: ${{ vars.CODEQL_UPLOAD_RESULTS == 'true' }}
+
+    - name: Preserve CodeQL results
+      if: ${{ always() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: codeql-results
+        path: codeql-results/*.sarif
+        if-no-files-found: warn
