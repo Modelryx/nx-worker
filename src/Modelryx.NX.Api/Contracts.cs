@@ -19,5 +19,5 @@ public sealed record CadJobResult(string ContractVersion, Guid JobId, int Attemp
     IReadOnlyList<string> Warnings, object Diagnostics);
 public sealed record JobRecord(Guid Id, CadJobRequest Request, JobState State, DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt, int Progress = 0, string Stage = "queued", JobError? Error = null,
-    bool CancellationRequested = false, int ProcessingAttempts = 0, CadJobResult? Result = null);
+    bool CancellationRequested = false, int ProcessingAttempts = 0, CadJobResult? Result = null, bool SourceIsPackage = false);
 

@@ -76,7 +76,7 @@ public sealed class JobStore(IConfiguration configuration)
             { /* A corrupt or inaccessible local journal is ignored, never published. */ }
     }
 
-    public async Task<(JobRecord Job, bool Created)> CreateAsync(CadJobRequest request, Stream source, CancellationToken token)
+    public async Task<(JobRecord Job, bool Created)> CreateAsync(CadJobRequest request, Stream source, CancellationToken token, bool sourceIsPackage = false)
     {
         await _createLock.WaitAsync(token);
         try
@@ -87,7 +87,7 @@ public sealed class JobStore(IConfiguration configuration)
             {
             if (_jobs.TryGetValue(request.JobId, out var existing))
             {
-                if (!SameRequest(existing.Request, request))
+                if (!SameRequest(existing.Request, request) || existing.SourceIsPackage != sourceIsPackage)
                     throw new InvalidOperationException("A different request already uses this job ID.");
                 return (existing, false);
             }
@@ -100,7 +100,7 @@ public sealed class JobStore(IConfiguration configuration)
                 await using (var output = new FileStream(Path.Combine(temporary, "source.upload"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
                     await source.CopyToAsync(output, token);
                 var now = DateTimeOffset.UtcNow;
-                var job = new JobRecord(request.JobId, request, JobState.Queued, now, now);
+                var job = new JobRecord(request.JobId, request, JobState.Queued, now, now, SourceIsPackage: sourceIsPackage);
                 await File.WriteAllTextAsync(Path.Combine(temporary, "job.json"), JsonSerializer.Serialize(job, JsonOptions), token);
                 token.ThrowIfCancellationRequested();
                 await PublishDirectoryAsync(temporary, directory, token);

@@ -43,7 +43,8 @@ bool AcceptingJobs() => AdapterAvailable() && ProcessingEnabled() &&
 app.Use(async (context, next) =>
 {
     if (context.Request.Path == "/health" || context.Request.Path == "/ready") { await next(); return; }
-    var configured = builder.Configuration["Worker:ApiKey"];
+    var configured = new[] { builder.Configuration["Worker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY") }
+        .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     if (string.IsNullOrWhiteSpace(configured) || !SecureEquals(configured, context.Request.Headers["X-modelryx-Worker-Key"].FirstOrDefault()))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -144,7 +145,7 @@ app.MapPost("/api/v1/jobs", async (HttpRequest http, JobStore jobs, WorkerMetric
     try
     {
         await using var stream = source.OpenReadStream();
-        var (job, created) = await jobs.CreateAsync(request!, stream, token);
+        var (job, created) = await jobs.CreateAsync(request!, stream, token, string.Equals(source.ContentType, "application/zip", StringComparison.OrdinalIgnoreCase));
         if (job.State == JobState.Queued)
             await app.Services.GetRequiredService<JobQueue>().EnqueueAsync(job.Id, app.Lifetime.ApplicationStopping);
         metrics.Submitted(!created);
@@ -157,7 +158,6 @@ app.MapPost("/api/v1/jobs/{id:guid}/cancel", async (Guid id, JobStore jobs, JobC
 {
     var outcome = await jobs.RequestCancellationAsync(id, () => cancellations.Cancel(id));
     if (outcome == CancellationOutcome.NotFound) return Results.NotFound();
-    if (outcome == CancellationOutcome.AlreadyTerminal) return Results.Conflict(new { error = "The job is already terminal." });
     return Results.Accepted($"/api/v1/jobs/{id}");
 });
 

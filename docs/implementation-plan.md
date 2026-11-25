@@ -14,15 +14,23 @@ For every NX worker implementation change:
 4. Do not mark licensed-host work complete using SDK-free fixtures alone.
 5. Keep unsupported or unverified capabilities visibly disabled in the worker contract.
 
-Status values are `not started`, `in progress`, `blocked`, and `complete`.
+Status summaries distinguish implementation, SDK-free verification, licensed development-host
+verification, and production qualification. Completion at one level does not imply the next.
+
+Phase numbers are stable delivery-plan references, not runtime stages, dependency order, or project
+names. Work across these areas overlaps. Use capability or responsibility names in source code and
+comments; retain phase numbers here so historical verification entries remain traceable.
+The dated log records evidence at the time of each run, not qualification of subsequent changes.
 
 ## Engineering boundaries
 
 - The native `.prt` source is authoritative. STEP, Parasolid, GLB, PDF, metadata, and previews are
   derived outputs with source-snapshot and generator provenance.
-- Only `Modelryx.NX.Adapter` may reference `NXOpen.dll` or `NXOpen.UF.dll`.
+- Only `Modelryx.NX.Adapter` and `Modelryx.NX.Preprocessor` may reference Siemens assemblies,
+  through conditional NX-enabled builds.
 - The adapter runs as a disposable child process; NXOpen must not load into the API, Core,
-  Preprocessor, Modelryx server, or test runner.
+  Modelryx server, or SDK-free test runner. The separately invoked Preprocessor executable may
+  load NXOpen for native dependency discovery and isolated package-reopen validation.
 - An assembly occurrence and its prototype are separate identities. Repeated placements remain
   separate occurrences.
 - Missing or unloaded dependencies remain visible and make assembly extraction partial rather than
@@ -41,6 +49,14 @@ Modelryx server
             -> Siemens NX / NXOpen
         -> Modelryx.NX.Core normalization and validation
         -> role-based output manifest
+
+Local preprocessing caller
+    -> Modelryx.NX.Preprocessor executable
+        -> Modelryx.NX.Automation packaging and dependency contracts
+        -> Siemens NX / NXOpen (native discovery/reopen mode only)
+
+Modelryx.NX.Cli
+    -> Modelryx.NX.Core offline snapshot pipeline
 ```
 
 `Modelryx.NX.Automation` contains the SDK-free preprocessor and extraction orchestration shared by
@@ -56,7 +72,7 @@ reopen. Explicit-dependency mode remains available without claiming discovery co
 - [x] Create NX snapshot models for parts, assemblies, drawings, expressions, features, physical
   properties, and occurrences.
 - [x] Keep occurrence ID and prototype ID separate.
-- [x] Normalize recorded snapshots to `Modelryx.part-metadata` v1.
+- [x] Normalize recorded snapshots to `modelryx.part-metadata` v1.
 - [x] Produce preview navigation metadata.
 - [x] Stage optional STEP, Parasolid, GLB, or PDF output without claiming exporter availability.
 - [x] Reject duplicate occurrence IDs and invalid 4Ã—4 transforms.
@@ -162,6 +178,11 @@ The four modeling samples passed with attribute/expression/feature counts of `2/
 Qualification here covers these tested fixtures; broader NX attribute types and feature forms
 still require additional fixtures.
 
+The newer property-coverage readers extend this earlier baseline. Identity aliases, feature
+parameters, indexed attributes and typed expressions have SDK-free coverage; the new NX getters
+still require compilation and fixture qualification on the NX2506 host. See
+[property coverage](property-coverage.md). Earlier checked items do not qualify those additions.
+
 **Exit gate:** known physical values and bounds match qualified fixtures within documented
 tolerances; unknown values are omitted instead of guessed.
 
@@ -243,7 +264,8 @@ accurate partial result.
 
 **Status:** complete
 
-- [x] Add authenticated health, readiness, capabilities, job-list, job-detail, and submission routes.
+- [x] Add public health/readiness probes and authenticated capabilities, job-list, job-detail,
+  submission, output-download, cancellation and metrics routes.
 - [x] Use constant-time worker-key comparison.
 - [x] Persist idempotent local job identity and uploaded source bytes.
 - [x] Report license, direct GLB, adapter, and processing availability truthfully.
@@ -355,6 +377,15 @@ implementation and dedicated checks. Specialized reference/substitute policies, 
 geometry, broad drawing/PMI corpus coverage and production enablement remain separate gates.
 
 ## Implementation log
+
+### 2026-11-25 - Architecture and phase-reference review
+
+- Retained phase numbers as delivery-plan identifiers; source, test and script names and comments
+  contain no numbered-phase references.
+- Corrected the native assembly boundary to include the conditional NX-enabled Preprocessor,
+  documented its separate execution path and the offline CLI, and corrected probe authentication.
+- Distinguished earlier native fixture qualification from newer property-reader changes that still
+  require NX2506 verification. This review does not qualify native or production work.
 
 ### 2026-11-04 â€?Expanded drawings and normal-endpoint deployment
 

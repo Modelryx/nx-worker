@@ -104,7 +104,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             PrepareEmptyDirectory(workspace);
             var sourceWorkspace = Path.Combine(workspace, "source");
             Directory.CreateDirectory(sourceWorkspace);
-            var root = await StageSourceAsync(upload, sourceWorkspace, job.Request.Source.RootPath, linked.Token);
+            var root = await StageSourceAsync(upload, sourceWorkspace, job.Request.Source.RootPath, job.SourceIsPackage, linked.Token);
             var outputRelative = "adapter/output";
             var snapshotRelative = "adapter/nx.snapshot.json";
             Directory.CreateDirectory(Path.Combine(workspace, "adapter"));
@@ -195,9 +195,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         }
     }
 
-    private async Task<string> StageSourceAsync(string upload, string workspace, string rootPath, CancellationToken token)
+    private async Task<string> StageSourceAsync(string upload, string workspace, string rootPath, bool sourceIsPackage, CancellationToken token)
     {
-        if (IsZip(upload)) return PackageExtractor.Reconstruct(upload, workspace, rootPath,
+        if (sourceIsPackage) return PackageExtractor.Reconstruct(upload, workspace, rootPath,
             configuration.GetValue("Worker:MaxPackageEntries", 500), configuration.GetValue("Worker:MaxExpandedBytes", 2_147_483_648L), token);
         var relative = rootPath.Replace('/', Path.DirectorySeparatorChar);
         var target = Path.GetFullPath(Path.Combine(workspace, relative));
@@ -571,7 +571,6 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         if (!hash.Equals(source.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Uploaded source SHA-256 does not match the request.");
     }
     private static void PrepareEmptyDirectory(string path) { if (Directory.Exists(path)) Directory.Delete(path, true); Directory.CreateDirectory(path); }
-    private static bool IsZip(string path) { using var stream = File.OpenRead(path); return stream.ReadByte() == 'P' && stream.ReadByte() == 'K'; }
     private static async Task<bool> StopProcessAsync(Process process)
     {
         try

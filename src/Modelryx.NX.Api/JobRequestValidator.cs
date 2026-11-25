@@ -14,7 +14,7 @@ public static class JobRequestValidator
             return "Only Siemens NX contract version 1.0 is supported.";
         if (request.Source is null || request.JobId == Guid.Empty || request.Attempt < 1 ||
             sourceSize <= 0 || request.Source.Size != sourceSize ||
-            string.IsNullOrWhiteSpace(request.Source.SnapshotId) || request.ExpiresAt <= now)
+            !Guid.TryParseExact(request.Source.SnapshotId, "D", out var snapshotId) || snapshotId == Guid.Empty || request.ExpiresAt <= now)
             return "The job identity, attempt, source size, or expiration is invalid.";
         if (request.DocumentKind is null || !new[] { "part", "assembly", "drawing", "model" }
                 .Contains(request.DocumentKind, StringComparer.OrdinalIgnoreCase))
@@ -27,6 +27,9 @@ public static class JobRequestValidator
         if (request.RequiredOutputs is null || request.RequiredOutputs.Count == 0 ||
             request.RequiredOutputs.Concat(request.PreferredOutputs ?? []).Any(role => !AllowedOutputs.Contains(role)))
             return "The requested output roles are invalid.";
+        if (request.RequiredOutputs.Distinct(StringComparer.OrdinalIgnoreCase).Count() != request.RequiredOutputs.Count ||
+            (request.PreferredOutputs is { } preferred && preferred.Distinct(StringComparer.OrdinalIgnoreCase).Count() != preferred.Count))
+            return "Output roles must be unique within each list.";
         return null;
     }
 

@@ -56,16 +56,16 @@ dotnet build
 
 ```bash
 # Run all SDK-free tests
-dotnet test --project nx_worker/tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj
+dotnet run --project tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj
 
 # Run API tests
-dotnet test --project nx_worker/tests/Modelryx.NX.ApiTests/Modelryx.NX.ApiTests.csproj
+dotnet run --project tests/Modelryx.NX.ApiTests/Modelryx.NX.ApiTests.csproj
 ```
 
 ### Running the API
 
 ```bash
-dotnet run --project nx_worker/src/Modelryx.NX.Api/Modelryx.NX.Api.csproj
+dotnet run --project src/Modelryx.NX.Api/Modelryx.NX.Api.csproj
 ```
 
 ## Styleguides

@@ -177,7 +177,7 @@ try
     }
     var buildConfiguration = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Debug";
     await WorkerBoundaryChecks.CheckNativeConfigurationAsync(root, buildConfiguration);
-    var fakeAdapter = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "nx_worker", "tests",
+    var fakeAdapter = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests",
         "Modelryx.NX.FakeAdapter", "bin", buildConfiguration, "net8.0", "Modelryx.NX.FakeAdapter.exe"));
     var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
@@ -244,7 +244,7 @@ try
     var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     var id = Guid.NewGuid();
     var request = new CadJobRequest("1.0", id, 1, "siemens_nx", "part",
-        new SourceContract("snapshot-1", hash, bytes.Length, "root.prt"), null,
+        new SourceContract("b309ba95-6dfc-46dc-a922-9ced0c22e79f", hash, bytes.Length, "root.prt"), null,
         ["native-snapshot", "part-metadata"], null, DateTimeOffset.UtcNow.AddHours(1));
     await WorkerBoundaryChecks.CheckConverterCancellationAsync(root, configuration, request, bytes);
     var defaultConfiguration = new ConfigurationBuilder().AddConfiguration(configuration)
@@ -494,6 +494,27 @@ try
     await store.UpdateAsync(concurrentId, JobState.Cancelled, 100, "cancelled");
     await store.RemoveTerminalAsync(concurrentId);
     Assert(JobRequestValidator.Validate(request, bytes.Length, DateTimeOffset.UtcNow) is null, "valid submission accepted");
+    foreach (var invalidSnapshot in new[] { "snapshot-1", Guid.Empty.ToString(), Guid.NewGuid().ToString("N") })
+        Assert(JobRequestValidator.Validate(request with { Source = request.Source with { SnapshotId = invalidSnapshot } },
+            bytes.Length, DateTimeOffset.UtcNow) is not null, "snapshot identity must be a nonempty canonical UUID");
+    Assert(JobRequestValidator.Validate(request with { RequiredOutputs = ["native-snapshot", "NATIVE-SNAPSHOT"] },
+        bytes.Length, DateTimeOffset.UtcNow) is not null &&
+        JobRequestValidator.Validate(request with { PreferredOutputs = ["glb", "glb"] },
+        bytes.Length, DateTimeOffset.UtcNow) is not null, "duplicate roles are rejected");
+    var mediaId = Guid.NewGuid();
+    var mediaRequest = request with { JobId = mediaId };
+    await store.CreateAsync(mediaRequest, new MemoryStream(bytes), CancellationToken.None, sourceIsPackage: true);
+    var mediaRecovery = new JobStore(configuration);
+    mediaRecovery.Load();
+    Assert(mediaRecovery.Get(mediaId)?.SourceIsPackage == true, "upload media type survives restart");
+    try
+    {
+        await store.CreateAsync(mediaRequest, new MemoryStream(bytes), CancellationToken.None);
+        throw new Exception("Assertion failed: media type change must conflict");
+    }
+    catch (InvalidOperationException) { }
+    await store.UpdateAsync(mediaId, JobState.Cancelled, 100, "cancelled");
+
     Assert(JobRequestValidator.Validate(request with { Source = request.Source with { RootPath = "components//root.prt" } }, bytes.Length, DateTimeOffset.UtcNow) is not null &&
            JobRequestValidator.Validate(request with { Source = request.Source with { RootPath = "CON.prt" } }, bytes.Length, DateTimeOffset.UtcNow) is not null,
         "submission rejects non-portable root paths");
@@ -795,11 +816,23 @@ try
         }
         packageBytes = package.ToArray();
     }
+    // ZIP-like native bytes stay intact; only the declared media type selects reconstruction.
+    using (var stagingProcessor = new JobProcessor(new JobQueue(), store, new JobCancellationRegistry(),
+        new StepWorkerClient(new HttpClient(), configuration), configuration, metrics, NullLogger<JobProcessor>.Instance))
+    {
+        var stageSource = typeof(JobProcessor).GetMethod("StageSourceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var upload = Path.Combine(root, "zip-like-native.upload");
+        await File.WriteAllBytesAsync(upload, packageBytes);
+        var staged = await (Task<string>)stageSource.Invoke(stagingProcessor,
+            [upload, Path.Combine(root, "native-staging"), "root.prt", false, CancellationToken.None])!;
+        Assert((await File.ReadAllBytesAsync(staged)).SequenceEqual(packageBytes),
+            "native media type preserves ZIP-like bytes instead of extracting them");
+    }
     var packageId = Guid.NewGuid();
     var packageRequest = request with { JobId = packageId,
-        Source = new SourceContract("package-snapshot", Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant(),
+        Source = new SourceContract("96151b4c-ac01-4e5e-84ec-c55c21441a5a", Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant(),
             packageBytes.Length, "root.prt") };
-    await store.CreateAsync(packageRequest, new MemoryStream(packageBytes), CancellationToken.None);
+    await store.CreateAsync(packageRequest, new MemoryStream(packageBytes), CancellationToken.None, sourceIsPackage: true);
     var invalidJobs = new List<Guid>();
     foreach (var mode in new[] { "test-duplicate", "test-source-output", "test-unrequested", "test-uppercase-invalid-step",
         "test-snapshot-missing", "test-snapshot-path", "test-snapshot-media", "test-snapshot-provenance",
@@ -967,7 +1000,7 @@ try
            await File.ReadAllTextAsync(Path.Combine(packageSource, "adapter", "output", "model.step")) == "source representation evidence",
         "source package files resembling adapter outputs are preserved");
 
-    var apiExecutable = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "nx_worker", "src",
+    var apiExecutable = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "src",
         "Modelryx.NX.Api", "bin", buildConfiguration, "net8.0", "Modelryx.NX.Api.exe"));
     var start = new ProcessStartInfo(apiExecutable)
     {
@@ -1026,7 +1059,7 @@ try
                readinessJson?["status"]?.GetValue<string>() == "not_ready" &&
                readinessJson?["reasonCode"]?.GetValue<string>() == "NX_NATIVE_PROCESSING_UNQUALIFIED",
             "HTTP unqualified host exposes a machine-readable readiness reason");
-        var probeScript = Path.Combine(Directory.GetCurrentDirectory(), "nx_worker", "scripts",
+        var probeScript = Path.Combine(Directory.GetCurrentDirectory(), "scripts",
             "Test-NxWorkerEndpoint.ps1");
         Assert(File.Exists(probeScript), "NX endpoint probe script is included in the repository");
         var probeStart = new ProcessStartInfo("powershell.exe")
@@ -1113,6 +1146,11 @@ try
             await Task.Delay(50);
         }
         Assert(finalState == "Cancelled", $"active job reaches cancelled state: {finalState}");
+        using var repeatedCancellation = await client.PostAsync($"/api/v1/jobs/{httpCancellationId}/cancel", null);
+        Assert(repeatedCancellation.StatusCode == HttpStatusCode.Accepted, "HTTP terminal cancellation is idempotent");
+        var repeatedStatus = JsonNode.Parse(await client.GetStringAsync($"/api/v1/jobs/{httpCancellationId}"));
+        Assert(repeatedStatus?["state"]?.GetValue<string>() == "Cancelled", "terminal cancellation preserves state");
+
         await WorkerBoundaryChecks.CheckLargeUploadsAsync(client, root, request);
     }
     finally
@@ -1122,6 +1160,8 @@ try
         if (stdoutTask is not null) _ = await stdoutTask;
         _ = await stderrTask;
     }
+    start.Environment["Worker__ApiKey"] = "";
+    start.Environment["MODELRYX_INTERNAL_WORKER_KEY"] = "test-worker-key";
     start.Environment["Worker__NativeProcessingQualified"] = "true";
     start.Environment["Worker__AllowUnqualifiedAdapter"] = "false";
     start.Environment["Worker__DataDirectory"] = Path.Combine(root, "qualified-http-data");

@@ -21,7 +21,7 @@ internal static class WorkerBoundaryChecks
         var workspace = Path.Combine(root, "configuration-selection");
         Directory.CreateDirectory(workspace);
         await File.WriteAllTextAsync(Path.Combine(workspace, "root.prt"), "synthetic native source");
-        var adapter = Path.GetFullPath(Path.Combine("nx_worker", "src", "Modelryx.NX.Adapter", "bin",
+        var adapter = Path.GetFullPath(Path.Combine("src", "Modelryx.NX.Adapter", "bin",
             buildConfiguration, "net8.0", "Modelryx.NX.Adapter.exe"));
         foreach (var selection in new[] { "arrangement", "reference-set", "saved-state" })
         {

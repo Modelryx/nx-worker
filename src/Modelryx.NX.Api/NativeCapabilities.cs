@@ -10,7 +10,8 @@ public static class NativeCapabilities
         ? ["native-snapshot", "part-metadata", "model-preview"] : [];
 
     // Development capabilities never make the host ready or alter the production capability set.
-    // They are intentionally narrow: assembly evidence is supported, not assembly representations.
+    // Assembly metadata/navigation is advertised here; optional component-bundle GLB conversion
+    // is gated separately by job-processing configuration and converter capabilities.
     public static bool DevelopmentAvailable(bool adapterAvailable, bool processingEnabled,
         bool allowUnqualifiedAdapter, bool qualified) =>
         adapterAvailable && processingEnabled && allowUnqualifiedAdapter && !qualified;

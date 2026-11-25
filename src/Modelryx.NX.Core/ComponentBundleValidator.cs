@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Modelryx.NX.Core;
 
+// 
 public static class NxComponentBundleValidator
 {
     public static IReadOnlySet<string> Validate(string path)

@@ -5,7 +5,7 @@ if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Write-Output 'SKIP: NX laun
 $originalLauncher = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\Start-NxWorker.ps1'
 $tempParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $testRoot = Join-Path $tempParent ('Modelryx-nx-launcher-' + [guid]::NewGuid().ToString('N'))
-$previousKey = [Environment]::GetEnvironmentVariable('Modelryx_INTERNAL_WORKER_KEY', 'Process')
+$previousKey = [Environment]::GetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', 'Process')
 $previousCapture = [Environment]::GetEnvironmentVariable('Modelryx_TEST_CAPTURE_PATH', 'Process')
 
 function Invoke-LauncherCheck([string]$ExpectedKey, [string]$Label, [string]$ApiKey = '', [string]$RuntimeDirectory = '') {
@@ -39,10 +39,10 @@ try {
     $launcher = Join-Path $testRoot 'nx_worker\scripts\Start-NxWorker.ps1'
     New-Item -ItemType Directory -Force -Path (Split-Path $launcher) | Out-Null
     Copy-Item -LiteralPath $originalLauncher -Destination $launcher
-    Set-Content -LiteralPath (Join-Path $testRoot '.env') -Encoding UTF8 -Value @(
+    Set-Content -LiteralPath (Join-Path $testRoot 'nx_worker\.env') -Encoding UTF8 -Value @(
         '# a comment and unrelated setting must be ignored by the launcher',
         'UNRELATED_SECRET=not-imported',
-        'Modelryx_INTERNAL_WORKER_KEY="from-root-env"'
+        'MODELRYX_INTERNAL_WORKER_KEY="from-root-env"'
     )
     $nx = Join-Path $testRoot 'NX2506'
     foreach ($relative in @('NXBIN\managed_core\NXOpen.dll', 'NXBIN\managed_core\NXOpen.UF.dll', 'NXBIN\libufun.dll')) {
@@ -62,9 +62,9 @@ try {
         '(echo %Worker__AdapterExecutable%&echo %Worker__DrawingProcessingEnabled%&echo %Worker__DrawingPdfEnabled%&echo %Worker__NativeProcessingQualified%)>"%Modelryx_TEST_CAPTURE_PATH%.options"',
         'exit /b 0')
 
-    [Environment]::SetEnvironmentVariable('Modelryx_INTERNAL_WORKER_KEY', $null, 'Process')
+    [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $null, 'Process')
     Invoke-LauncherCheck -ExpectedKey 'from-root-env' -Label 'root-env'
-    [Environment]::SetEnvironmentVariable('Modelryx_INTERNAL_WORKER_KEY', 'from-process-env', 'Process')
+    [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', 'from-process-env', 'Process')
     Invoke-LauncherCheck -ExpectedKey 'from-process-env' -Label 'process-env'
     Invoke-LauncherCheck -ExpectedKey 'from-argument' -Label 'argument' -ApiKey 'from-argument'
     $runtime = Join-Path $testRoot 'versioned-runtime'
@@ -76,7 +76,7 @@ try {
     Invoke-LauncherCheck -ExpectedKey 'from-process-env' -Label 'versioned-drawings' -RuntimeDirectory $runtime
 }
 finally {
-    [Environment]::SetEnvironmentVariable('Modelryx_INTERNAL_WORKER_KEY', $previousKey, 'Process')
+    [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $previousKey, 'Process')
     [Environment]::SetEnvironmentVariable('Modelryx_TEST_CAPTURE_PATH', $previousCapture, 'Process')
     $resolved = [IO.Path]::GetFullPath($testRoot)
     if (-not $resolved.StartsWith($tempParent + '\', [StringComparison]::OrdinalIgnoreCase) -or

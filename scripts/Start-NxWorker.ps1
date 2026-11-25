@@ -19,7 +19,7 @@ param(
 # Runs the API in the current console so its child adapter can be stopped with Ctrl+C.
 # This is deliberately not a production-qualification switch.
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$repo = Split-Path $PSScriptRoot -Parent
 
 function Get-DotEnvValue([string]$Path, [string]$Name) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
@@ -43,17 +43,20 @@ function Get-DotEnvValue([string]$Path, [string]$Name) {
 
 if ([string]::IsNullOrWhiteSpace($EnvironmentFile)) { $EnvironmentFile = Join-Path $repo '.env' }
 else { $EnvironmentFile = [IO.Path]::GetFullPath($EnvironmentFile) }
-if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:Modelryx_INTERNAL_WORKER_KEY }
+if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:MODELRYX_INTERNAL_WORKER_KEY }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    $ApiKey = Get-DotEnvValue $EnvironmentFile 'Modelryx_INTERNAL_WORKER_KEY'
+    $ApiKey = Get-DotEnvValue $EnvironmentFile 'MODELRYX_INTERNAL_WORKER_KEY'
 }
 if ([string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $StepWorkerUrl = $env:StepWorker__ServiceUrl }
-if ([string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $StepWorkerUrl = Get-DotEnvValue $EnvironmentFile 'Modelryx_STEP_WORKER_URL' }
+if ([string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $StepWorkerUrl = Get-DotEnvValue $EnvironmentFile 'MODELRYX_STEP_WORKER_URL' }
 $nx = [IO.Path]::GetFullPath($NxDirectory)
 $managedCore = Join-Path $nx 'NXBIN\managed_core'
 $nxBin = Join-Path $nx 'NXBIN'
-if ([string]::IsNullOrWhiteSpace($Dotnet)) { $Dotnet = Join-Path $repo '.local\dotnet\dotnet.exe' }
-if ([string]::IsNullOrWhiteSpace($DataDirectory)) { $DataDirectory = Join-Path $repo 'nx_worker\worker-data' }
+if ([string]::IsNullOrWhiteSpace($Dotnet)) {
+    $installedDotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+    $Dotnet = if ($installedDotnet) { $installedDotnet.Source } else { Join-Path $repo '.local\dotnet\dotnet.exe' }
+}
+if ([string]::IsNullOrWhiteSpace($DataDirectory)) { $DataDirectory = Join-Path $repo 'worker-data' }
 
 foreach ($path in @(
     $Dotnet,
@@ -64,7 +67,7 @@ foreach ($path in @(
     if (-not (Test-Path -LiteralPath $path)) { throw "Required NX worker file is missing: $path" }
 }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    throw 'ApiKey is required. Set Modelryx_INTERNAL_WORKER_KEY or pass -ApiKey.'
+    throw 'ApiKey is required. Set MODELRYX_INTERNAL_WORKER_KEY or pass -ApiKey.'
 }
 if ($ListenUrl -notmatch '^https?://') { throw 'ListenUrl must begin with http:// or https://.' }
 if ($EnableDevelopmentAssemblyGlb -and !$EnableDevelopmentNativeProcessing) {
@@ -77,10 +80,10 @@ if ($EnableDevelopmentDrawingPdf -and !$EnableDevelopmentDrawings) {
     throw 'EnableDevelopmentDrawingPdf also requires EnableDevelopmentDrawings.'
 }
 
-$adapterProject = Join-Path $repo 'nx_worker\src\Modelryx.NX.Adapter\Modelryx.NX.Adapter.csproj'
-$apiProject = Join-Path $repo 'nx_worker\src\Modelryx.NX.Api\Modelryx.NX.Api.csproj'
-$adapter = Join-Path $repo 'nx_worker\src\Modelryx.NX.Adapter\bin\Release\net8.0\Modelryx.NX.Adapter.exe'
-$api = Join-Path $repo 'nx_worker\src\Modelryx.NX.Api\bin\Release\net8.0\Modelryx.NX.Api.dll'
+$adapterProject = Join-Path $repo 'src\Modelryx.NX.Adapter\Modelryx.NX.Adapter.csproj'
+$apiProject = Join-Path $repo 'src\Modelryx.NX.Api\Modelryx.NX.Api.csproj'
+$adapter = Join-Path $repo 'src\Modelryx.NX.Adapter\bin\Release\net8.0\Modelryx.NX.Adapter.exe'
+$api = Join-Path $repo 'src\Modelryx.NX.Api\bin\Release\net8.0\Modelryx.NX.Api.dll'
 if ($RuntimeDirectory) {
     $RuntimeDirectory = [IO.Path]::GetFullPath($RuntimeDirectory)
     $adapter = Join-Path $RuntimeDirectory 'adapter\Modelryx.NX.Adapter.exe'

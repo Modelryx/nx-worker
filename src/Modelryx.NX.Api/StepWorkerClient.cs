@@ -22,10 +22,10 @@ public sealed class StepWorkerClient(HttpClient http, IConfiguration configurati
     {
         var serviceUrl = configuration["StepWorker:ServiceUrl"];
         if (string.IsNullOrWhiteSpace(serviceUrl)) return false;
-        var apiKey = new[] { configuration["StepWorker:ApiKey"], Environment.GetEnvironmentVariable("modelryx_INTERNAL_WORKER_KEY"), configuration["Worker:ApiKey"] }
+        var apiKey = new[] { configuration["StepWorker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY"), configuration["Worker:ApiKey"] }
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("StepWorker:ApiKey or modelryx_INTERNAL_WORKER_KEY is required when STEP fallback is enabled.");
+            throw new InvalidOperationException("StepWorker:ApiKey or MODELRYX_INTERNAL_WORKER_KEY is required when STEP fallback is enabled.");
 
         var baseUri = new Uri(serviceUrl.TrimEnd('/') + "/");
         HttpRequestMessage CreateRequest(HttpMethod method, string path)

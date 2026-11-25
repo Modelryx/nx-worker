@@ -630,7 +630,7 @@ var fixtureOptions = new JsonSerializerOptions
     PropertyNameCaseInsensitive = true,
     PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
 };
-var fixtureRoot = Path.Combine(Directory.GetCurrentDirectory(), "nx_worker", "fixtures");
+var fixtureRoot = Path.Combine(Directory.GetCurrentDirectory(), "fixtures");
 foreach (var fixtureName in new[] { "simple-assembly", "simple-part", "drawing" })
 {
     var input = await File.ReadAllTextAsync(Path.Combine(fixtureRoot, "sdk-free", fixtureName + ".snapshot.json"));
