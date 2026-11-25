@@ -1,13 +1,12 @@
 {
-  "schema": "partforge.part-metadata",
+  "schema": "modelryx.part-metadata",
   "schema_version": "1.0",
   "source": {
     "system": "siemens_nx",
     "system_version": "unlicensed-sdk-free-fixture",
-    "nxopen_version": null,
-    "worker": "partforge-nx-worker",
+    "worker": "modelryx-nx-worker",
     "worker_version": "1.0.0.0",
-    "extracted_at": "2026-10-28T20:05:23.5992004\u002B00:00"
+    "extracted_at": "2026-10-28T20:05:23.5992004+00:00"
   },
   "identity": {
     "name": "Fixture Drawing",
@@ -80,6 +79,7 @@
       "typed_attribute_native_only_count": 0
     },
     "bodies": [],
+    "expressions": [],
     "pmi": [
       {
         "id": "pmi:datum-a",
@@ -118,8 +118,26 @@
       }
     ],
     "drawing_entities": [
-      { "stable_id": "dimension:1", "type": "DIMENSION", "page": 1, "text": "25 \u00B10.05", "value": 25, "unit": "mm", "view": "Front", "properties": {} },
-      { "stable_id": "annotation:1", "type": "ANNOTATION", "page": 2, "text": "REMOVE BURRS", "value": null, "unit": null, "view": null, "properties": {} }
+      {
+        "stable_id": "dimension:1",
+        "page": 1,
+        "text": "25 \u00b10.05",
+        "value": 25,
+        "unit": "mm",
+        "view": "Front",
+        "properties": {},
+        "type": "DIMENSION"
+      },
+      {
+        "stable_id": "annotation:1",
+        "page": 2,
+        "text": "REMOVE BURRS",
+        "value": null,
+        "unit": null,
+        "view": null,
+        "properties": {},
+        "type": "ANNOTATION"
+      }
     ]
   },
   "drawings": [
@@ -133,23 +151,23 @@
       "entities": [
         {
           "stable_id": "dimension:1",
-          "type": "DIMENSION",
           "page": 1,
-          "text": "25 \u00B10.05",
+          "text": "25 \u00b10.05",
           "value": 25,
           "unit": "mm",
           "view": "Front",
-          "properties": {}
+          "properties": {},
+          "type": "DIMENSION"
         },
         {
           "stable_id": "annotation:1",
-          "type": "ANNOTATION",
           "page": 2,
           "text": "REMOVE BURRS",
           "value": null,
           "unit": null,
           "view": null,
-          "properties": {}
+          "properties": {},
+          "type": "ANNOTATION"
         }
       ]
     }

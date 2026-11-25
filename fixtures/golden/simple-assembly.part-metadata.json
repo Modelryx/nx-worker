@@ -1,13 +1,12 @@
 {
-  "schema": "partforge.part-metadata",
+  "schema": "modelryx.part-metadata",
   "schema_version": "1.0",
   "source": {
     "system": "siemens_nx",
     "system_version": "unlicensed-sdk-free-fixture",
-    "nxopen_version": null,
-    "worker": "partforge-nx-worker",
+    "worker": "modelryx-nx-worker",
     "worker_version": "1.0.0.0",
-    "extracted_at": "2026-10-28T20:05:18.0312042\u002B00:00"
+    "extracted_at": "2026-10-28T20:05:18.0312042+00:00"
   },
   "identity": {
     "name": "Fixture Assembly",
@@ -50,7 +49,10 @@
         "persistent_id": "feature:1",
         "name": "EXTRUDE(1)",
         "type": "EXTRUSION",
-        "properties": {}
+        "properties": {
+          "suppressed": false,
+          "native_type": "EXTRUDE"
+        }
       }
     ]
   },
@@ -91,7 +93,8 @@
         "dependency_document": "components/component.prt",
         "dependency_external": false,
         "material": null,
-        "mass_kg": null
+        "mass_kg": null,
+        "description": null
       },
       {
         "occurrence_id": "occurrence:1/component:1",
@@ -112,7 +115,8 @@
         "dependency_document": "components/repeated.prt",
         "dependency_external": false,
         "material": null,
-        "mass_kg": null
+        "mass_kg": null,
+        "description": null
       },
       {
         "occurrence_id": "occurrence:1/component:2",
@@ -133,7 +137,8 @@
         "dependency_document": "components/repeated.prt",
         "dependency_external": false,
         "material": null,
-        "mass_kg": null
+        "mass_kg": null,
+        "description": null
       },
       {
         "occurrence_id": "occurrence:missing",
@@ -154,14 +159,95 @@
         "dependency_document": "components/missing.prt",
         "dependency_external": false,
         "material": null,
-        "mass_kg": null
+        "mass_kg": null,
+        "description": null
       }
     ],
     "component_groups": [
-      { "parent_occurrence_id": null, "native_prototype_id": "prototype:component", "prototype_path": "components/component.prt", "part_number": null, "revision": null, "reference_set": "MODEL", "configuration": "Default", "load_state": "loaded", "suppressed": false, "visible": true, "reference": false, "substitute": false, "document_kind": "subassembly", "representation_mode": null, "position_status": null, "quantity": 1, "occurrence_ids": ["occurrence:1"] },
-      { "parent_occurrence_id": "occurrence:1", "native_prototype_id": "prototype:repeated-component", "prototype_path": "components/repeated.prt", "part_number": "REPEAT-001", "revision": "A", "reference_set": "MODEL", "configuration": "Default", "load_state": "loaded", "suppressed": false, "visible": true, "reference": false, "substitute": false, "document_kind": "part", "representation_mode": null, "position_status": null, "quantity": 1, "occurrence_ids": ["occurrence:1/component:1"] },
-      { "parent_occurrence_id": "occurrence:1", "native_prototype_id": "prototype:repeated-component", "prototype_path": "components/repeated.prt", "part_number": "REPEAT-001", "revision": "A", "reference_set": "EMPTY", "configuration": "Service", "load_state": "loaded", "suppressed": true, "visible": false, "reference": false, "substitute": false, "document_kind": "part", "representation_mode": null, "position_status": null, "quantity": 1, "occurrence_ids": ["occurrence:1/component:2"] },
-      { "parent_occurrence_id": null, "native_prototype_id": "prototype:missing", "prototype_path": "components/missing.prt", "part_number": null, "revision": null, "reference_set": "MODEL", "configuration": "Default", "load_state": "missing", "suppressed": false, "visible": false, "reference": false, "substitute": false, "document_kind": "part", "representation_mode": null, "position_status": null, "quantity": 1, "occurrence_ids": ["occurrence:missing"] }
+      {
+        "parent_occurrence_id": null,
+        "native_prototype_id": "prototype:component",
+        "prototype_path": "components/component.prt",
+        "part_number": null,
+        "revision": null,
+        "reference_set": "MODEL",
+        "configuration": "Default",
+        "load_state": "loaded",
+        "suppressed": false,
+        "visible": true,
+        "reference": false,
+        "substitute": false,
+        "document_kind": "subassembly",
+        "representation_mode": null,
+        "position_status": null,
+        "quantity": 1,
+        "occurrence_ids": [
+          "occurrence:1"
+        ]
+      },
+      {
+        "parent_occurrence_id": "occurrence:1",
+        "native_prototype_id": "prototype:repeated-component",
+        "prototype_path": "components/repeated.prt",
+        "part_number": "REPEAT-001",
+        "revision": "A",
+        "reference_set": "MODEL",
+        "configuration": "Default",
+        "load_state": "loaded",
+        "suppressed": false,
+        "visible": true,
+        "reference": false,
+        "substitute": false,
+        "document_kind": "part",
+        "representation_mode": null,
+        "position_status": null,
+        "quantity": 1,
+        "occurrence_ids": [
+          "occurrence:1/component:1"
+        ]
+      },
+      {
+        "parent_occurrence_id": "occurrence:1",
+        "native_prototype_id": "prototype:repeated-component",
+        "prototype_path": "components/repeated.prt",
+        "part_number": "REPEAT-001",
+        "revision": "A",
+        "reference_set": "EMPTY",
+        "configuration": "Service",
+        "load_state": "loaded",
+        "suppressed": true,
+        "visible": false,
+        "reference": false,
+        "substitute": false,
+        "document_kind": "part",
+        "representation_mode": null,
+        "position_status": null,
+        "quantity": 1,
+        "occurrence_ids": [
+          "occurrence:1/component:2"
+        ]
+      },
+      {
+        "parent_occurrence_id": null,
+        "native_prototype_id": "prototype:missing",
+        "prototype_path": "components/missing.prt",
+        "part_number": null,
+        "revision": null,
+        "reference_set": "MODEL",
+        "configuration": "Default",
+        "load_state": "missing",
+        "suppressed": false,
+        "visible": false,
+        "reference": false,
+        "substitute": false,
+        "document_kind": "part",
+        "representation_mode": null,
+        "position_status": null,
+        "quantity": 1,
+        "occurrence_ids": [
+          "occurrence:missing"
+        ]
+      }
     ]
   },
   "properties": {
@@ -169,6 +255,7 @@
     "native_units": "millimeter",
     "active_reference_set": "MODEL",
     "active_arrangement": "Default",
+    "configuration": "Default",
     "fixture": true,
     "DB_PART_NO": "NX-FIXTURE-001",
     "RELEASED": false
@@ -202,7 +289,9 @@
         "integer_value": null,
         "boolean_value": null,
         "unit": null,
-        "category": "identity"
+        "category": "identity",
+        "array_index": null,
+        "is_array": false
       },
       {
         "title": "RELEASED",
@@ -212,7 +301,9 @@
         "integer_value": null,
         "boolean_value": false,
         "unit": null,
-        "category": "lifecycle-evidence"
+        "category": "lifecycle-evidence",
+        "array_index": null,
+        "is_array": false
       }
     ],
     "promoted_attribute_properties": [
@@ -246,6 +337,18 @@
         "visible": true,
         "layer_visible": true,
         "physical": null
+      }
+    ],
+    "expressions": [
+      {
+        "name": "length",
+        "formula": "100",
+        "value": 100,
+        "unit": "mm",
+        "value_type": null,
+        "text_value": null,
+        "boolean_value": null,
+        "description": null
       }
     ],
     "pmi": [
@@ -291,7 +394,13 @@
         "arrangement": "Default",
         "attributes": {},
         "typed_attributes": [],
-        "physical": null
+        "physical": null,
+        "part_number": null,
+        "revision": null,
+        "description": null,
+        "reference_only": false,
+        "substitute": false,
+        "prototype_attributes": []
       },
       {
         "id": "occurrence:1/component:1",
@@ -325,7 +434,13 @@
         "arrangement": "Default",
         "attributes": {},
         "typed_attributes": [],
-        "physical": null
+        "physical": null,
+        "part_number": "REPEAT-001",
+        "revision": "A",
+        "description": null,
+        "reference_only": false,
+        "substitute": false,
+        "prototype_attributes": []
       },
       {
         "id": "occurrence:1/component:2",
@@ -359,7 +474,13 @@
         "arrangement": "Service",
         "attributes": {},
         "typed_attributes": [],
-        "physical": null
+        "physical": null,
+        "part_number": "REPEAT-001",
+        "revision": "A",
+        "description": null,
+        "reference_only": false,
+        "substitute": false,
+        "prototype_attributes": []
       },
       {
         "id": "occurrence:missing",
@@ -393,7 +514,13 @@
         "arrangement": "Default",
         "attributes": {},
         "typed_attributes": [],
-        "physical": null
+        "physical": null,
+        "part_number": null,
+        "revision": null,
+        "description": null,
+        "reference_only": false,
+        "substitute": false,
+        "prototype_attributes": []
       }
     ],
     "drawing_sheets": []

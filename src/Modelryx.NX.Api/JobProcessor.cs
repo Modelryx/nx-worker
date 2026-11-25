@@ -480,11 +480,15 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             ["glb"] = ("model.glb", "model/gltf-binary"), ["drawing-pdf"] = ("drawing.pdf", "application/pdf")
         };
         var outputs = new List<OutputManifest>();
+        var publicRoles = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var adapterProvenance = adapter.Outputs
             .GroupBy(item => item.Role, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First().Provenance, StringComparer.OrdinalIgnoreCase);
         foreach (var pair in definitions)
         {
+            // Intermediate exports support conversion but are not part of the caller's contract.
+            if (!publicRoles.Contains(pair.Key)) continue;
             var path = Path.Combine(output, pair.Value.Filename);
             if (!File.Exists(path)) continue;
             ValidateNativeOutput(pair.Key, path);

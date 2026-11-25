@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project renamed from PartForge to Modelryx
 
 ### Fixed
+- Preserve identity aliases, mixed model/drawing evidence, prototype properties, material assignments,
+  feature parameters and suppression, indexed attributes, and typed expression evidence through conversion.
+- Normalize drawing dimensions and configuration search fields; retain unsupported or ambiguous values as native evidence.
+- Keep NXOpen version evidence in the native section to satisfy the server metadata schema.
+- Align production capability fields and anonymous readiness probes with the shared server contract.
+- Keep intermediate STEP exports out of job result manifests unless the caller requested them.
 - Initial quality assurance on SDK-free components
 
 ## [0.0.1] - 2024-01-01

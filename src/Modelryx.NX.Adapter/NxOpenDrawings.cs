@@ -114,7 +114,7 @@ internal sealed partial class NxOpenSimplePartBackend
                 {
                     var key = string.IsNullOrWhiteSpace(cell.Label) ? cell.Id : cell.Label;
                     // Duplicate labels remain separate native entities, never overwrite a title-block value.
-                    if (!title.ContainsKey(key)) title[key] = JsonValue.Create(cell.Text);
+                    if (!title.ContainsKey(key)) title[key] = JsonValue.Create(cell.EvaluatedText);
                     entities.Add(new NxDrawingEntity(cell.Id, "title_block_cell", page,
                         cell.Text, Properties: new JsonObject { ["label"] = cell.Label,
                             ["native_expression_text"] = cell.Expression, ["native_evaluated_text"] = cell.EvaluatedText,
@@ -123,7 +123,34 @@ internal sealed partial class NxOpenSimplePartBackend
             }
             var views = sheet.GetDraftingViews();
             foreach (var view in views)
-                entities.Add(new NxDrawingEntity(view.JournalIdentifier, "view", page, view.Name, View: view.Name));
+            {
+                var properties = new JsonObject { ["native_type"] = view.GetType().Name };
+                NxEvidenceCapture.Optional($"drawing view '{view.JournalIdentifier}' properties", () =>
+                {
+                    var scaleValue = NxNativeValues.Member(view, "Scale") ?? NxNativeValues.Call(view, "GetScale");
+                    if (scaleValue is null)
+                    {
+                        object?[] scaleArguments = [view.Tag, null, null];
+                        NxNativeValues.Call(UFSession.GetUFSession().Draw, "AskViewScale", scaleArguments);
+                        scaleValue = scaleArguments[2];
+                    }
+                    if (scaleValue is double ratio && double.IsFinite(ratio) && ratio > 0) properties["normalized_scale"] = ratio;
+                    object?[] angleArguments = [view.Tag, null];
+                    // UF_DRAW_ask_view_angle explicitly returns degrees (uf_draw.h).
+                    NxNativeValues.Call(UFSession.GetUFSession().Draw, "AskViewAngle", angleArguments);
+                    if (angleArguments[1] is double angle && double.IsFinite(angle)) properties["normalized_rotation_deg"] = angle;
+                    var orientation = NxNativeValues.Member(view, "Matrix") ?? NxNativeValues.Call(view, "GetOrientation");
+                    if (orientation is Matrix3x3 axes)
+                        properties["normalized_projection_direction"] = new JsonArray(axes.Zx, axes.Zy, axes.Zz);
+                    var kind = view.GetType().Name;
+                    if (kind.Contains("Section", StringComparison.OrdinalIgnoreCase)) properties["normalized_view_kind"] = "section";
+                    else if (kind.Contains("Detail", StringComparison.OrdinalIgnoreCase)) properties["normalized_view_kind"] = "detail";
+                    else if (kind.Contains("Base", StringComparison.OrdinalIgnoreCase) || kind.Contains("Projected", StringComparison.OrdinalIgnoreCase))
+                        properties["normalized_view_kind"] = "projection";
+                    return true;
+                }, false, warnings);
+                entities.Add(new NxDrawingEntity(view.JournalIdentifier, "view", page, view.Name, View: view.Name, Properties: properties));
+            }
             sheetEvidence.Add(new NxDrawingSheet(sheet.JournalIdentifier, sheet.Name, page,
                 sheet.Length * scale, sheet.Height * scale, views.Length, title));
         }

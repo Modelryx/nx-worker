@@ -6,8 +6,8 @@ import math
 import subprocess
 from pathlib import Path
 
-from partforge.metadata.engineering_validator import validate_engineering_metadata
-from partforge.metadata.validator import validate_part_metadata
+from modelryx.metadata.engineering_validator import validate_engineering_metadata
+from modelryx.metadata.validator import validate_part_metadata
 from pypdf import PdfReader
 
 parser = argparse.ArgumentParser()

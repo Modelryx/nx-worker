@@ -24,7 +24,11 @@ public sealed record NxExpression(
     string? Formula,
     double? Value,
     string? Unit,
-    bool IsUserExpression);
+    bool IsUserExpression,
+    string? ValueType = null,
+    string? TextValue = null,
+    bool? BooleanValue = null,
+    string? Description = null);
 
 public sealed record NxFeature(
     string Id,
@@ -41,7 +45,9 @@ public sealed record NxAttribute(
     int? IntegerValue = null,
     bool? BooleanValue = null,
     string? Unit = null,
-    string? Category = null);
+    string? Category = null,
+    int? ArrayIndex = null,
+    bool IsArray = false);
 
 public sealed record NxTopology(
     int SolidCount,
@@ -103,7 +109,9 @@ public sealed record NxOccurrence(
     string? PositionStatus = null,
     int? SiblingOrder = null,
     string? LoadDiagnostic = null,
-    bool HasOwnGeometry = false);
+    bool HasOwnGeometry = false,
+    IReadOnlyList<NxAttribute>? PrototypeAttributes = null,
+    NxPhysical? OwnPhysical = null);
 
 public sealed record NxDrawingSheet(
     string Id,

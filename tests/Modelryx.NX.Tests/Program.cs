@@ -45,6 +45,7 @@ var snapshot = new NxSnapshot("gearbox.prt", "NX 2412", "assembly", "Gearbox", "
     [], null, null, "MODEL", "Default", "gearbox.prt", "gearbox.prt");
 
 var metadata = new MetadataNormalizer().Normalize(snapshot);
+PropertyCoverageChecks.Run(snapshot);
 Assert(metadata["source"]?["system"]?.GetValue<string>() == "siemens_nx", "source system");
 var licenseMetadata = new MetadataNormalizer().Normalize(snapshot with
 {

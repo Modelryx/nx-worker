@@ -5,6 +5,7 @@ using Modelryx.NX.Automation;
 using Modelryx.NX.Core;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Modelryx.NX.Adapter;
 
@@ -50,14 +51,28 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             var units = openedPart.PartUnits == BasePart.Units.Inches ? "inch" : "millimeter";
             if (openedPart is not Part nativePart)
                 throw new NotSupportedException("The opened NX document is not a modeling part.");
-            if (nativePart.DrawingSheets.ToArray().Length > 0)
+            var hasSheets = nativePart.DrawingSheets.ToArray().Length > 0;
+            var hasModel = nativePart.Bodies.ToArray().Length > 0 || nativePart.ComponentAssembly.RootComponent is not null;
+            if (hasSheets && !hasModel)
             {
                 if (!NativeDrawingEnabled())
                     throw new NotSupportedException("Documents containing drawing sheets require explicit development drawing processing.");
                 if (!string.IsNullOrEmpty(request.Arrangement) || !string.IsNullOrEmpty(request.ReferenceSet))
                     throw new NotSupportedException("Drawing configuration selection is not qualified.");
-                return Task.FromResult(ExtractDrawingSnapshot(nativePart, paths, units, nxVersion,
-                    nxOpenVersion, license, warnings, cancellationToken));
+                return Task.FromResult(NxPropertyResolver.ResolveIdentity(ExtractDrawingSnapshot(nativePart, paths, units, nxVersion,
+                    nxOpenVersion, license, warnings, cancellationToken)));
+            }
+            NxSnapshot Finish(NxSnapshot model)
+            {
+                if (hasSheets && NativeDrawingEnabled())
+                {
+                    var drawing = NxEvidenceCapture.Optional<NxSnapshot?>("embedded drawing evidence", () =>
+                        ExtractDrawingSnapshot(nativePart, paths, units, nxVersion, nxOpenVersion, license, warnings, cancellationToken), null, warnings);
+                    if (drawing is not null) model = NxPropertyResolver.MergeDrawingEvidence(model, drawing);
+                }
+                else if (hasSheets)
+                    warnings.Add("Drawing annotations were not extracted because drawing processing is disabled; 3D model evidence is retained.");
+                return NxPropertyResolver.ResolveIdentity(model);
             }
             ApplyArrangement(nativePart, request.Arrangement);
             var selectedReferenceSet = CanonicalReferenceSetName(nativePart, request.ReferenceSet);
@@ -70,7 +85,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                     selectedMembers?.OfType<NXOpen.Assemblies.Component>().Select(item => item.Tag).ToHashSet(),
                     (selectedMembers?.OfType<Body>().ToArray() ?? nativePart.Bodies.ToArray()).Length > 0);
                 ValidateLoadedParts(session, paths.Workspace);
-                return Task.FromResult(assemblySnapshot);
+                return Task.FromResult(Finish(assemblySnapshot));
             }
 
             var attributes = NxEvidenceCapture.Optional("part attributes",
@@ -78,7 +93,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             var expressions = NxEvidenceCapture.Optional("expressions",
                 () => ExtractExpressions(nativePart), [], warnings);
             var features = NxEvidenceCapture.Optional("features",
-                () => ExtractFeatures(nativePart), [], warnings);
+                () => ExtractFeatures(nativePart, warnings), [], warnings);
             var bodyEvidence = NxEvidenceCapture.Optional("bodies and topology",
                 () => ExtractBodies(nativePart, units, warnings, selectedMembers?.OfType<Body>().ToArray()),
                 new BodyEvidence([], null, null), warnings);
@@ -106,7 +121,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 Pmi: CapturePmi(nativePart, warnings),
                 NxOpenVersion: nxOpenVersion,
                 License: license);
-            return Task.FromResult(snapshot);
+            return Task.FromResult(Finish(snapshot));
         }
         finally
         {
@@ -134,26 +149,38 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var attributes = NxEvidenceCapture.Optional("assembly root attributes",
             () => ExtractAttributes(part), [], warnings);
+        var expressions = NxEvidenceCapture.Optional("assembly root expressions", () => ExtractExpressions(part), [], warnings);
+        var features = NxEvidenceCapture.Optional("features", () => ExtractFeatures(part, warnings), [], warnings);
         AddChildren(rootComponent, null, 0, paths.Workspace, sourceUnits, occurrences, visited, warnings,
-            cancellationToken, selectedComponents);
+            cancellationToken, selectedComponents, new Dictionary<string, PrototypeEvidence>(StringComparer.OrdinalIgnoreCase));
         var ordered = NxAssemblyGraph.Build(occurrences);
         var activeArrangement = part.ComponentAssembly.ActiveArrangement?.Name;
         var activeReferenceSet = referenceSet ?? (string.IsNullOrWhiteSpace(rootComponent.ReferenceSet) ? null : rootComponent.ReferenceSet);
-        warnings.Add("Assembly extraction records occurrence and dependency evidence only; component geometry, mass aggregation and derived export are not qualified.");
-        return new NxSnapshot(
+        warnings.Add("Assembly physical evidence remains development-only; production qualification is unchanged.");
+        var snapshot = new NxSnapshot(
             Path.GetFileName(paths.Root), systemVersion, "assembly", Path.GetFileNameWithoutExtension(paths.Root),
-            null, null, null, sourceUnits, null, [], [], ordered, [], Warnings: warnings,
+            null, null, null, sourceUnits, null, expressions, features, ordered, [], Warnings: warnings,
             ActiveReferenceSet: activeReferenceSet, ActiveArrangement: activeArrangement,
             WorkPart: ToWorkspaceRelativeOrNull(paths.Workspace, session.Parts.BaseWork?.FullPath),
             DisplayPart: ToWorkspaceRelativeOrNull(paths.Workspace, session.Parts.BaseDisplay?.FullPath), TypedAttributes: attributes,
             Pmi: CapturePmi(part, warnings),
             NxOpenVersion: nxOpenVersion,
             License: license, HasOwnGeometry: hasOwnGeometry);
+        snapshot = NxAssemblyPhysicalProperties.PopulateComponentTotals(snapshot);
+        var rootPhysical = hasOwnGeometry ? NxEvidenceCapture.Optional<NxPhysical?>("assembly-owned physical evidence",
+            () => ExtractBodies(part, sourceUnits, warnings,
+                SelectedReferenceSetMembers(part, activeReferenceSet)?.OfType<Body>().ToArray()).Physical, null, warnings) : null;
+        // A filtered root reference set needs separate participation evidence from display visibility.
+        var aggregate = selectedComponents is null ? NxAssemblyPhysicalProperties.Aggregate(snapshot, rootPhysical) : null;
+        if (aggregate is null)
+            warnings.Add("Assembly totals were omitted because geometry, load state, or reference/substitute evidence was incomplete.");
+        return snapshot with { Physical = aggregate };
     }
 
     private static void AddChildren(NXOpen.Assemblies.Component parent, string? parentId, int siblingStart,
         string workspace, string sourceUnits, ICollection<NxOccurrenceEvidence> evidence, ISet<string> visited,
-        ICollection<string> warnings, CancellationToken cancellationToken, ISet<Tag>? selectedComponents = null)
+        ICollection<string> warnings, CancellationToken cancellationToken, ISet<Tag>? selectedComponents = null,
+        Dictionary<string, PrototypeEvidence>? prototypes = null)
     {
         var children = parent.GetChildren();
         for (var index = 0; index < children.Length; index++)
@@ -202,6 +229,23 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 : prototype.JournalIdentifier;
             var typedAttributes = NxEvidenceCapture.Optional($"attributes for occurrence '{child.Name}'",
                 () => ExtractAttributes(child), [], warnings);
+            PrototypeEvidence? prototypeEvidence = null;
+            if (loaded && prototype is Part loadedPart)
+            {
+                var cacheKey = portablePath + "|" + child.ReferenceSet;
+                if (prototypes is null || !prototypes.TryGetValue(cacheKey, out prototypeEvidence))
+                {
+                    var prototypeAttributes = NxEvidenceCapture.Optional($"prototype attributes for '{child.Name}'",
+                        () => ExtractAttributes(loadedPart), [], warnings);
+                    var prototypeUnits = loadedPart.PartUnits == BasePart.Units.Inches ? "inch" : "millimeter";
+                    var physical = NxEvidenceCapture.Optional<NxPhysical?>($"prototype physical properties for '{child.Name}'",
+                        () => ExtractBodies(loadedPart, prototypeUnits, warnings,
+                            SelectedReferenceSetMembers(loadedPart, child.ReferenceSet)?.OfType<Body>().ToArray()).Physical,
+                        null, warnings);
+                    prototypeEvidence = new PrototypeEvidence(prototypeAttributes, physical);
+                    if (prototypes is not null) prototypes[cacheKey] = prototypeEvidence;
+                }
+            }
             var representationMode = NxEvidenceCapture.Optional<string?>(
                 $"representation mode for occurrence '{child.Name}'",
                 () => child.GetComponentRepresentationMode().ToString(), null, warnings);
@@ -217,7 +261,13 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 child.IsSuppressed || child.IsComponentOrAncestorSuppressed,
                 !child.IsBlanked && (selectedComponents is null || selectedComponents.Contains(child.Tag)),
                 loaded ? "loaded" : "missing", child.ReferenceSet, child.UsedArrangement?.Name,
+                PartNumber: NxPropertyResolver.PartNumber(typedAttributes, prototypeEvidence?.Attributes),
+                Revision: NxPropertyResolver.Revision(typedAttributes, prototypeEvidence?.Attributes),
+                Description: NxPropertyResolver.Description(typedAttributes, prototypeEvidence?.Attributes),
+                ReferenceOnly: NxPropertyResolver.Boolean(typedAttributes, "reference_only", "referenceonly"),
+                Substitute: NxPropertyResolver.Boolean(typedAttributes, "substitute", "is_substitute"),
                 TypedAttributes: typedAttributes,
+                Physical: prototypeEvidence?.Physical,
                 DocumentKind: loaded && prototype is Part prototypePart && prototypePart.ComponentAssembly.RootComponent is not null
                     ? "subassembly" : "part",
                 RepresentationMode: representationMode,
@@ -225,10 +275,12 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 HasOwnGeometry: loaded && !child.IsSuppressed && !child.IsComponentOrAncestorSuppressed && prototype is Part ownPart &&
                     (SelectedReferenceSetMembers(ownPart, child.ReferenceSet)?.OfType<Body>().ToArray()
                         ?? ownPart.Bodies.ToArray()).Length > 0,
-                LoadDiagnostic: loaded ? null : "Prototype was not readable in the reconstructed package workspace.");
+                LoadDiagnostic: loaded ? null : "Prototype was not readable in the reconstructed package workspace.",
+                PrototypeAttributes: prototypeEvidence?.Attributes,
+                OwnPhysical: prototypeEvidence?.Physical);
             evidence.Add(new NxOccurrenceEvidence(occurrence, siblingStart + index));
             if (loaded && grandchildren.Length > 0)
-                AddChildren(child, id, 0, workspace, sourceUnits, evidence, visited, warnings, cancellationToken);
+                AddChildren(child, id, 0, workspace, sourceUnits, evidence, visited, warnings, cancellationToken, prototypes: prototypes);
         }
     }
 
@@ -553,7 +605,11 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 NumberValue: type == "real" ? attribute.RealValue : null,
                 IntegerValue: type == "integer" ? attribute.IntegerValue : null,
                 BooleanValue: type == "boolean" ? attribute.BooleanValue : null,
-                Unit: attribute.Unit?.Name);
+                Unit: attribute.Unit?.Name,
+                Category: NxNativeValues.Member(attribute, "Category") as string,
+                ArrayIndex: NxNativeValues.Member(attribute, "Array") is true
+                    ? NxNativeValues.Member(attribute, "ArrayElementIndex") as int? ?? NxNativeValues.Member(attribute, "Index") as int? : null,
+                IsArray: NxNativeValues.Member(attribute, "Array") is true);
         })
         .ToArray();
 
@@ -567,13 +623,18 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                     ? expression.IntegerValue
                     : null;
             return new NxExpression(expression.Name, expression.RightHandSide, value,
-                expression.Units?.Name, expression.IsUserSpecified);
+                expression.Units?.Name, expression.IsUserSpecified, type,
+                TextValue: type.Equals("String", StringComparison.OrdinalIgnoreCase)
+                    ? NxNativeValues.Member(expression, "StringValue") as string : null,
+                BooleanValue: type.Equals("Boolean", StringComparison.OrdinalIgnoreCase)
+                    ? NxNativeValues.Member(expression, "BooleanValue") as bool? : null,
+                Description: NxNativeValues.Member(expression, "Description") as string);
         })
         .ToArray();
 
-    private static IReadOnlyList<NxFeature> ExtractFeatures(Part part) => part.Features.ToArray()
+    private static IReadOnlyList<NxFeature> ExtractFeatures(Part part, ICollection<string> warnings) => part.Features.ToArray()
         .Select(feature => new NxFeature(feature.JournalIdentifier, feature.GetFeatureName(),
-            feature.FeatureType, feature.Suppressed))
+            feature.FeatureType, feature.Suppressed, CaptureFeatureProperties(part, feature, warnings)))
         .ToArray();
 
     private static BodyEvidence ExtractBodies(Part part, string sourceUnits, ICollection<string> warnings,
@@ -599,7 +660,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             var layerVisible = part.Layers.GetState(body.Layer) != NXOpen.Layer.State.Hidden;
             var material = NxEvidenceCapture.Optional<string?>(
                 $"material for body '{body.JournalIdentifier}'",
-                () => ExtractMaterial(body), null, warnings);
+                () => ExtractMaterial(part, body, warnings), null, warnings);
             materialAssignments.Add(material);
             NxPhysical? measured = null;
             if (body.IsSolidBody)
@@ -659,11 +720,28 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         return NxLengthConverter.BoundsToMillimeters(rawBounds, sourceUnits);
     }
 
-    private static string? ExtractMaterial(Body body)
+    private static string? ExtractMaterial(Part part, Body body, ICollection<string> warnings)
     {
-        if (!body.HasUserAttribute("Material", NXObject.AttributeType.String, -1)) return null;
-        var value = body.GetUserAttribute("Material", NXObject.AttributeType.String, -1).StringValue;
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        var assignedName = NxEvidenceCapture.Optional<string?>($"physical material assignment for '{body.JournalIdentifier}'", () =>
+        {
+            var materials = NxNativeValues.Member(NxNativeValues.Member(part, "MaterialManager"), "PhysicalMaterials");
+            if (materials is null) return null;
+            var assigned = NxNativeValues.Call(materials, "AskMaterialOfObject", body);
+            if (NxNativeValues.Member(assigned, "Name") is string name && !string.IsNullOrWhiteSpace(name)) return name;
+            if (NxNativeValues.Call(materials, "GetUsedMaterials") is System.Collections.IEnumerable used)
+                foreach (var material in used.Cast<object>())
+                {
+                    object?[] arguments = [null];
+                    NxNativeValues.Call(material, "GetUsage", arguments);
+                    if (arguments[0] is System.Collections.IEnumerable usage &&
+                        usage.Cast<object>().OfType<Body>().Any(candidate => candidate.Tag == body.Tag))
+                        return NxNativeValues.Member(material, "Name") as string;
+                }
+            return null;
+        }, null, warnings);
+        if (!string.IsNullOrWhiteSpace(assignedName)) return assignedName.Trim();
+        return NxPropertyResolver.Text(ExtractAttributes(body), "Material", "PhysicalMaterial", "NX_MATERIAL")
+            ?? NxPropertyResolver.Text(ExtractAttributes(part), "Material", "PhysicalMaterial", "NX_MATERIAL");
     }
 
     private static NxPhysical MeasureBody(Part part, Body body, Bounds3 bounds)
@@ -697,6 +775,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
     }
 
     private sealed record BodyEvidence(IReadOnlyList<NxBody> Bodies, NxTopology? Topology, NxPhysical? Physical);
+    private sealed record PrototypeEvidence(IReadOnlyList<NxAttribute> Attributes, NxPhysical? Physical);
 }
 #endif
 

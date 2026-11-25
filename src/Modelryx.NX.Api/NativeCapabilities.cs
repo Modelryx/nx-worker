@@ -6,6 +6,8 @@ public static class NativeCapabilities
         adapterAvailable && processingEnabled && qualified;
     public static string[] DocumentKinds(bool qualified) => qualified ? ["part"] : [];
     public static string[] Features(bool qualified) => qualified ? ["metadata-v1", "model-preview-v1"] : [];
+    public static string[] OutputRoles(bool qualified) => qualified
+        ? ["native-snapshot", "part-metadata", "model-preview"] : [];
 
     // Development capabilities never make the host ready or alter the production capability set.
     // They are intentionally narrow: assembly evidence is supported, not assembly representations.

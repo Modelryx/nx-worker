@@ -42,7 +42,7 @@ bool AcceptingJobs() => AdapterAvailable() && ProcessingEnabled() &&
 
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path == "/health") { await next(); return; }
+    if (context.Request.Path == "/health" || context.Request.Path == "/ready") { await next(); return; }
     var configured = builder.Configuration["Worker:ApiKey"];
     if (string.IsNullOrWhiteSpace(configured) || !SecureEquals(configured, context.Request.Headers["X-modelryx-Worker-Key"].FirstOrDefault()))
     {
@@ -66,10 +66,15 @@ app.MapGet("/ready", () =>
 app.MapGet("/api/v1/capabilities", () => Results.Ok(new
 {
     cadSystem = "siemens_nx",
+    workerName = "Siemens NX",
+    workerVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
+    contractVersion = "1.0",
     adapterVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
     contractVersions = new[] { "1.0" },
     documentKinds = NativeCapabilities.DocumentKinds(CapabilitiesAvailable()),
     sourceExtensions = new[] { ".prt" },
+    outputRoles = NativeCapabilities.OutputRoles(CapabilitiesAvailable()),
+    dependencyAnalysis = false,
     capabilities = NativeCapabilities.Features(CapabilitiesAvailable()),
     maxConcurrentJobs = 1,
     license = new { status = "UNVERIFIED", detail = "No licensed NXOpen extraction has completed on this host.", lastVerifiedAt = (DateTimeOffset?)null },

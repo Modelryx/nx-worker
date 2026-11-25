@@ -1,13 +1,12 @@
 {
-  "schema": "partforge.part-metadata",
+  "schema": "modelryx.part-metadata",
   "schema_version": "1.0",
   "source": {
     "system": "siemens_nx",
     "system_version": "unlicensed-sdk-free-fixture",
-    "nxopen_version": null,
-    "worker": "partforge-nx-worker",
+    "worker": "modelryx-nx-worker",
     "worker_version": "1.0.0.0",
-    "extracted_at": "2026-10-28T20:05:20.6103660\u002B00:00"
+    "extracted_at": "2026-10-28T20:05:20.6103660+00:00"
   },
   "identity": {
     "name": "Fixture Part",
@@ -51,13 +50,19 @@
         "persistent_id": "feature:extrude",
         "name": "EXTRUDE(1)",
         "type": "EXTRUSION",
-        "properties": {}
+        "properties": {
+          "suppressed": false,
+          "native_type": "EXTRUDE"
+        }
       },
       {
         "persistent_id": "feature:hole",
         "name": "HOLE(1)",
         "type": "HOLE",
-        "properties": {}
+        "properties": {
+          "suppressed": false,
+          "native_type": "HOLE"
+        }
       }
     ]
   },
@@ -121,6 +126,18 @@
         "visible": true,
         "layer_visible": true,
         "physical": null
+      }
+    ],
+    "expressions": [
+      {
+        "name": "p0",
+        "formula": "2.0",
+        "value": 2,
+        "unit": "in",
+        "value_type": null,
+        "text_value": null,
+        "boolean_value": null,
+        "description": null
       }
     ],
     "pmi": [],

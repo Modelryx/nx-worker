@@ -4,8 +4,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from partforge.metadata.engineering_validator import validate_engineering_metadata
-from partforge.metadata.validator import validate_part_metadata
+from modelryx.metadata.engineering_validator import validate_engineering_metadata
+from modelryx.metadata.validator import validate_part_metadata
 
 parser = argparse.ArgumentParser()
 parser.add_argument("evidence", type=Path)

@@ -106,11 +106,11 @@ internal static class WorkerBoundaryChecks
                 var job = store.Get(id)!;
                 if (mode == "preferred-timeout")
                     Assert(job.State == JobState.Partial && job.Result is { } result &&
-                           new[] { "native-snapshot", "part-metadata", "step" }
+                           new[] { "native-snapshot", "part-metadata" }
                                .All(role => result.Outputs.Any(output => output.Role == role)) &&
-                           result.Outputs.All(output => output.Role != "glb") &&
+                           result.Outputs.All(output => output.Role is not ("glb" or "step")) &&
                            result.Warnings.Any(warning => warning.Contains("Preferred GLB STEP fallback failed")),
-                        "optional converter timeout publishes native evidence, metadata and STEP with a warning");
+                        "optional converter timeout publishes only requested native evidence and metadata with a warning");
                 else if (mode == "required-timeout")
                     Assert(job.State == JobState.Failed && job.Result is null,
                         "required converter timeout does not publish an incomplete result");

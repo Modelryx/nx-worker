@@ -93,6 +93,9 @@ Assert(NativeCapabilities.DocumentKinds(false).Length == 0 && NativeCapabilities
 Assert(NativeCapabilities.DocumentKinds(true).SequenceEqual(["part"]) &&
        NativeCapabilities.Features(true).SequenceEqual(["metadata-v1", "model-preview-v1"]),
     "qualified capabilities remain limited to simple-part metadata and preview");
+Assert(NativeCapabilities.OutputRoles(false).Length == 0 &&
+       NativeCapabilities.OutputRoles(true).SequenceEqual(["native-snapshot", "part-metadata", "model-preview"]),
+    "publication roles are advertised only for qualified production processing");
 Assert(!NativeCapabilities.Available(false, true, true) && !NativeCapabilities.Available(true, false, true) &&
        !NativeCapabilities.Available(true, true, false) && NativeCapabilities.Available(true, true, true),
     "native capabilities require an adapter, enabled processing and qualification");
@@ -272,6 +275,9 @@ try
             Assert(job.Result?.Outputs.SingleOrDefault(item => item.Role == "glb")?.Provenance?["source_role"] == "step" &&
                    defaultHandler.Requests.Contains("POST api/v1/jobs"),
                 $"unqualified worker uses STEP even when direct export is available: {job.Error?.Message}");
+            Assert(job.Result!.Outputs.Select(item => item.Role).ToHashSet().SetEquals(["native-snapshot", "glb"]) &&
+                   File.Exists(Path.Combine(defaultStore.DirectoryFor(defaultId), "output", "model.step")),
+                "STEP fallback stays internal and only requested roles are published");
         }
         finally { await defaultProcessor.StopAsync(CancellationToken.None); }
     }
@@ -372,9 +378,10 @@ try
                 }
                 Assert(fallbackJob.State == JobState.Partial,
                     $"failed direct GLB is recovered through STEP conversion: {fallbackJob.Error?.Message}");
-                Assert(fallbackJob.Result!.Outputs.Any(output => output.Role == "step") &&
+                Assert(fallbackJob.Result!.Outputs.All(output => output.Role != "step") &&
+                       File.Exists(Path.Combine(fallbackStore.DirectoryFor(fallbackId), "output", "model.step")) &&
                        fallbackJob.Result.Warnings.Any(warning => warning.Contains("NX_GLB_EXPORT_FAILED")),
-                    "fallback preserves native STEP and the direct-export diagnostic");
+                    "fallback keeps STEP internal and preserves the direct-export diagnostic");
                 var publishedPreview = JsonNode.Parse(await File.ReadAllTextAsync(
                     Path.Combine(fallbackStore.DirectoryFor(fallbackId), "output", "model-preview.json")))!;
                 if (fallbackId == fallbackIds[0])
@@ -990,9 +997,21 @@ try
         Assert(address is not null, "test API started on loopback");
         stdoutTask = apiProcess.StandardOutput.ReadToEndAsync();
         using var client = new HttpClient { BaseAddress = new Uri(address!) };
+        using var anonymousReadiness = await client.GetAsync("/ready");
+        Assert(anonymousReadiness.StatusCode == HttpStatusCode.ServiceUnavailable,
+            "anonymous readiness preserves qualification checks without requiring a worker key");
+        using var anonymousCapabilities = await client.GetAsync("/api/v1/capabilities");
+        Assert(anonymousCapabilities.StatusCode == HttpStatusCode.Unauthorized,
+            "capabilities still require a worker key");
         client.DefaultRequestHeaders.Add("X-modelryx-Worker-Key", "test-worker-key");
         using var capabilities = await client.GetAsync("/api/v1/capabilities");
         var capabilitiesJson = JsonNode.Parse(await capabilities.Content.ReadAsStringAsync());
+        Assert(capabilitiesJson?["contractVersion"]?.GetValue<string>() == "1.0" &&
+               capabilitiesJson?["workerName"]?.GetValue<string>() == "Siemens NX" &&
+               !string.IsNullOrWhiteSpace(capabilitiesJson?["workerVersion"]?.GetValue<string>()) &&
+               capabilitiesJson?["dependencyAnalysis"]?.GetValue<bool>() == false &&
+               capabilitiesJson?["outputRoles"]?.AsArray().Count == 0,
+            "HTTP capabilities expose the server contract without advertising unqualified outputs");
         Assert(capabilities.StatusCode == HttpStatusCode.OK &&
                capabilitiesJson?["capabilities"]?.AsArray().Count == 0 &&
                capabilitiesJson?["documentKinds"]?.AsArray().Count == 0 &&
@@ -1102,6 +1121,44 @@ try
         await apiProcess.WaitForExitAsync();
         if (stdoutTask is not null) _ = await stdoutTask;
         _ = await stderrTask;
+    }
+    start.Environment["Worker__NativeProcessingQualified"] = "true";
+    start.Environment["Worker__AllowUnqualifiedAdapter"] = "false";
+    start.Environment["Worker__DataDirectory"] = Path.Combine(root, "qualified-http-data");
+    using var qualifiedApi = Process.Start(start) ?? throw new Exception("Unable to start qualified test API.");
+    var qualifiedError = qualifiedApi.StandardError.ReadToEndAsync();
+    Task<string>? qualifiedOutput = null;
+    try
+    {
+        string? address = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (await qualifiedApi.StandardOutput.ReadLineAsync(timeout.Token) is { } line)
+        {
+            const string marker = "Now listening on: ";
+            var index = line.IndexOf(marker, StringComparison.Ordinal);
+            if (index >= 0) { address = line[(index + marker.Length)..].Trim(); break; }
+        }
+        Assert(address is not null, "qualified test API started");
+        qualifiedOutput = qualifiedApi.StandardOutput.ReadToEndAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(address!) };
+        using var ready = await client.GetAsync("/ready");
+        Assert(ready.StatusCode == HttpStatusCode.OK, "qualified host accepts anonymous server readiness probes");
+        client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
+        var capabilities = JsonNode.Parse(await client.GetStringAsync("/api/v1/capabilities"))!;
+        Assert(capabilities["contractVersion"]!.GetValue<string>() == "1.0" &&
+               capabilities["cadSystem"]!.GetValue<string>() == "siemens_nx" &&
+               capabilities["documentKinds"]!.AsArray().Select(node => node!.GetValue<string>()).SequenceEqual(["part"]) &&
+               capabilities["sourceExtensions"]!.AsArray().Select(node => node!.GetValue<string>()).SequenceEqual([".prt"]) &&
+               capabilities["outputRoles"]!.AsArray().Select(node => node!.GetValue<string>()).SequenceEqual(
+                   ["native-snapshot", "part-metadata", "model-preview"]),
+            "qualified HTTP capabilities satisfy the server registration publication profile");
+    }
+    finally
+    {
+        if (!qualifiedApi.HasExited) qualifiedApi.Kill(true);
+        await qualifiedApi.WaitForExitAsync();
+        if (qualifiedOutput is not null) _ = await qualifiedOutput;
+        _ = await qualifiedError;
     }
 }
 finally
