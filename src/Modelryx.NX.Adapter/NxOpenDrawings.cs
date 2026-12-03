@@ -11,7 +11,7 @@ namespace Modelryx.NX.Adapter;
 internal sealed partial class NxOpenSimplePartBackend
 {
     private static bool NativeDrawingEnabled() => string.Equals(
-        Environment.GetEnvironmentVariable("modelryx_NX_DRAWING_ENABLED"), "true", StringComparison.OrdinalIgnoreCase);
+        Environment.GetEnvironmentVariable("MODELRYX_NX_DRAWING_ENABLED"), "true", StringComparison.OrdinalIgnoreCase);
 
     private static NxSnapshot ExtractDrawingSnapshot(Part part, NxAdapterPaths paths, string units,
         string? version, string? nxOpenVersion, NxLicenseEvidence license, List<string> warnings, CancellationToken token)
@@ -370,7 +370,7 @@ internal sealed partial class NxOpenSimplePartBackend
 
     private static string ExportDrawingPdf(NxAdapterPaths paths, CancellationToken token)
     {
-        if (!NativeDrawingEnabled() || !string.Equals(Environment.GetEnvironmentVariable("modelryx_NX_DRAWING_PDF_ENABLED"),
+        if (!NativeDrawingEnabled() || !string.Equals(Environment.GetEnvironmentVariable("MODELRYX_NX_DRAWING_PDF_ENABLED"),
                 "true", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("Drawing PDF requires explicit licensed-host development enablement.");
         var session = Session.GetSession();

@@ -232,10 +232,10 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         start.Environment["UGII_TMP_DIR"] = diagnostics;
         start.Environment["TEMP"] = diagnostics;
         start.Environment["TMP"] = diagnostics;
-        start.Environment["modelryx_NX_DIAGNOSTICS_DIR"] = diagnostics;
-        start.Environment["modelryx_NX_REQUIRED_LICENSES"] = configuration["Worker:NativeLicenseFeatures"] ?? string.Empty;
-        start.Environment["modelryx_NX_DRAWING_ENABLED"] = configuration.GetValue("Worker:DrawingProcessingEnabled", false).ToString();
-        start.Environment["modelryx_NX_DRAWING_PDF_ENABLED"] = configuration.GetValue("Worker:DrawingPdfEnabled", false).ToString();
+        start.Environment["MODELRYX_NX_DIAGNOSTICS_DIR"] = diagnostics;
+        start.Environment["MODELRYX_NX_REQUIRED_LICENSES"] = configuration["Worker:NativeLicenseFeatures"] ?? string.Empty;
+        start.Environment["MODELRYX_NX_DRAWING_ENABLED"] = configuration.GetValue("Worker:DrawingProcessingEnabled", false).ToString();
+        start.Environment["MODELRYX_NX_DRAWING_PDF_ENABLED"] = configuration.GetValue("Worker:DrawingPdfEnabled", false).ToString();
         start.ArgumentList.Add("--request"); start.ArgumentList.Add(requestPath);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the NX adapter.");
         var stdoutTask = BoundedStreamReader.ReadAsync(process.StandardOutput, 1024 * 1024);

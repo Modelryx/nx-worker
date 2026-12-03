@@ -33,7 +33,7 @@ internal static class NativeShutdownChecks
         var environment = new Dictionary<string, string?>
         {
             ["MODELRYX_NXOPEN_DIR"] = Path.Combine(nx, "NXBIN/managed_core"),
-            ["modelryx_NX_NATIVE_ENABLED"] = "true",
+            ["MODELRYX_NX_NATIVE_ENABLED"] = "true",
             ["UGII_BASE_DIR"] = nx,
             ["PATH"] = Path.Combine(nx, "NXBIN") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH")
         };

@@ -203,7 +203,7 @@ try
     Assert(boundDocument["nodes"]?[0]?["extras"]?["modelryx"]?["occurrenceId"]?.GetValue<string>() == "nx-root" &&
            boundDocument["nodes"]?[0]?["extras"]?["modelryx"]?["partId"]?.GetValue<string>() == "nx-root",
         "STEP part mesh carries matching viewer selection identity");
-    var realPartGlb = Environment.GetEnvironmentVariable("modelryx_NX_SINGLE_PART_GLB");
+    var realPartGlb = Environment.GetEnvironmentVariable("MODELRYX_NX_SINGLE_PART_GLB");
     if (!string.IsNullOrWhiteSpace(realPartGlb))
     {
         var realCopy = Path.Combine(root, "real-step-part.glb");
@@ -445,7 +445,7 @@ try
                 var preview = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(output, "model-preview.json")))!;
                 Assert(preview["items"]!.AsArray().Count(item => item?["renderOccurrenceIds"] is not null) == 2,
                     "all converted assembly placements have explicit preview bindings");
-                var evidence = Environment.GetEnvironmentVariable("modelryx_NX_ASSEMBLY_EVIDENCE");
+                var evidence = Environment.GetEnvironmentVariable("MODELRYX_NX_ASSEMBLY_EVIDENCE");
                 if (!string.IsNullOrWhiteSpace(evidence))
                 {
                     if (Directory.Exists(evidence)) throw new InvalidOperationException("Assembly evidence directory must be new.");
@@ -1036,7 +1036,7 @@ try
         using var anonymousCapabilities = await client.GetAsync("/api/v1/capabilities");
         Assert(anonymousCapabilities.StatusCode == HttpStatusCode.Unauthorized,
             "capabilities still require a worker key");
-        client.DefaultRequestHeaders.Add("X-modelryx-Worker-Key", "test-worker-key");
+        client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
         using var capabilities = await client.GetAsync("/api/v1/capabilities");
         var capabilitiesJson = JsonNode.Parse(await capabilities.Content.ReadAsStringAsync());
         Assert(capabilitiesJson?["contractVersion"]?.GetValue<string>() == "1.0" &&
@@ -1247,7 +1247,7 @@ internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = nul
     {
         var path = request.RequestUri!.PathAndQuery.TrimStart('/');
         Requests.Add($"{request.Method} {path}");
-        UsedWorkerKey |= request.Headers.TryGetValues("X-modelryx-Worker-Key", out var key) && key.Single() == "step-worker-key";
+        UsedWorkerKey |= request.Headers.TryGetValues("X-Modelryx-Worker-Key", out var key) && key.Single() == "step-worker-key";
         UsedIdempotencyKey |= request.Headers.TryGetValues("Idempotency-Key", out var idempotency) &&
             (idempotency.Single().StartsWith("nx-step:", StringComparison.Ordinal) || idempotency.Single().StartsWith("nx-components:", StringComparison.Ordinal));
         if (request.Method == HttpMethod.Get && path == "capabilities")

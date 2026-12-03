@@ -45,7 +45,7 @@ app.Use(async (context, next) =>
     if (context.Request.Path == "/health" || context.Request.Path == "/ready") { await next(); return; }
     var configured = new[] { builder.Configuration["Worker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY") }
         .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-    if (string.IsNullOrWhiteSpace(configured) || !SecureEquals(configured, context.Request.Headers["X-modelryx-Worker-Key"].FirstOrDefault()))
+    if (string.IsNullOrWhiteSpace(configured) || !SecureEquals(configured, context.Request.Headers["X-Modelryx-Worker-Key"].FirstOrDefault()))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await context.Response.WriteAsJsonAsync(new { error = "A valid worker key is required." });

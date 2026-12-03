@@ -378,6 +378,14 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 
 ## Implementation log
 
+### 2026-12-03 - NX worker naming cleanup
+
+- Standardized Modelryx environment variables and fixture names across the launcher, API,
+  adapter, and test scripts. Evidence validators resolve the renamed CLI from the worker checkout.
+- Verified the SDK-free API suite, the existing Core harness against rebuilt libraries, the
+  launcher, recorded snapshot normalization, and mocked server qualification checks.
+  Licensed NX and live server qualification remain pending.
+
 ### 2026-11-25 - Architecture and phase-reference review
 
 - Retained phase numbers as delivery-plan identifiers; source, test and script names and comments
@@ -1799,8 +1807,8 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 ### 2026-10-28 â€?Conditional NXOpen simple-part backend
 
 - Added an Adapter-only `NxOpenSimplePartBackend`, compiled only when both Siemens managed
-  assemblies are supplied through `NxOpenDirectory` or `Modelryx_NXOPEN_DIR`.
-- Added a separate `Modelryx_NX_NATIVE_ENABLED=true` development gate. Merely finding DLLs does
+  assemblies are supplied through `NxOpenDirectory` or `MODELRYX_NXOPEN_DIR`.
+- Added a separate `MODELRYX_NX_NATIVE_ENABLED=true` development gate. Merely finding DLLs does
   not enable processing, and an adapter built without NXOpen reports
   `ADAPTER_BUILT_WITHOUT_NXOPEN` even if DLLs appear later at runtime.
 - The first native increment opens only the workspace root, captures source identity, units,
@@ -1892,7 +1900,7 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 
 - Added the isolated `Modelryx.NX.Adapter` executable. It is the only NX worker project permitted
   to reference `NXOpen.dll` and `NXOpen.UF.dll`; references are resolved conditionally from the
-  `NxOpenDirectory` build property or `Modelryx_NXOPEN_DIR`.
+  `NxOpenDirectory` build property or `MODELRYX_NXOPEN_DIR`.
 - Added versioned adapter request/result, output, error, and probe contracts in the SDK-free Core.
 - Added request validation that requires read-only operation, supported output roles, an existing
   `.prt` root, and root/snapshot/output paths contained within the unique job workspace.
@@ -1907,7 +1915,7 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 
 - Moved explicit dependency packaging into the SDK-free Core so it is independently testable and
   reused by the Preprocessor CLI.
-- Added embedded `Modelryx.nx-package` v1 manifests with root/supporting roles, logical paths,
+- Added embedded `modelryx.nx-package` v1 manifests with root/supporting roles, logical paths,
   streaming SHA-256 hashes, sizes, reference and missing-reference collections, discovery mode, and
   an explicit incomplete-discovery flag.
 - Added `--max-files` and `--max-bytes` CLI limits and off-path archive construction.

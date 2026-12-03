@@ -79,7 +79,7 @@ if (!$Dotnet) { $Dotnet = Join-Path $repo '.local\dotnet\dotnet.exe' }
 $api = Join-Path $repo "nx_worker\src\Modelryx.NX.Api\bin\$BuildConfiguration\net8.0\Modelryx.NX.Api.dll"
 $adapter = Join-Path $repo "nx_worker\src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
 $sample = Join-Path $NxDirectory 'UGOPEN\SampleNXOpenApplications\Java\Selection_UIStyler\Block.prt'
-$env:Modelryx_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
+$env:MODELRYX_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
 $env:UGII_BASE_DIR = $NxDirectory
 $env:PATH = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
 foreach ($path in @($Dotnet, $api, $adapter, $sample)) {
@@ -202,8 +202,8 @@ try {
     $start.EnvironmentVariables['Worker__MaxAttempts'] = '1'
     if ($CrashRecovery) { $start.EnvironmentVariables['Worker__RetentionHours'] = '1' }
     $start.EnvironmentVariables['Worker__NativeTimeoutSeconds'] = $(if ($TimeoutOnly) { '1' } else { '240' })
-    $start.EnvironmentVariables['Modelryx_NXOPEN_DIR'] = Join-Path $NxDirectory 'NXBIN\managed_core'
-    $start.EnvironmentVariables['Modelryx_NX_NATIVE_ENABLED'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NXOPEN_DIR'] = Join-Path $NxDirectory 'NXBIN\managed_core'
+    $start.EnvironmentVariables['MODELRYX_NX_NATIVE_ENABLED'] = 'true'
     $start.EnvironmentVariables['UGII_BASE_DIR'] = $NxDirectory
     $start.EnvironmentVariables['PATH'] = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
     $process = StartApi
@@ -475,7 +475,7 @@ try {
         $attributeWorkspace = Join-Path $run 'assembly-attribute-workspace'
         [IO.Compression.ZipFile]::ExtractToDirectory($assemblyZip, $attributeWorkspace)
         $attributeRoot = Join-Path $attributeWorkspace 'toycar_assy.prt'
-        $env:Modelryx_NX_ASSEMBLY_ATTRIBUTE_ROOT = $attributeRoot
+        $env:MODELRYX_NX_ASSEMBLY_ATTRIBUTE_ROOT = $attributeRoot
         & (Join-Path $NxDirectory 'NXBIN\run_journal.exe') (Join-Path $PSScriptRoot 'set_native_assembly_occurrence_attribute.py') |
             Set-Content (Join-Path $run 'assembly-occurrence-attribute.log')
         Assert ($LASTEXITCODE -eq 0) 'disposable assembly occurrence attribute fixture created'
@@ -632,13 +632,13 @@ try {
             [IO.File]::WriteAllBytes($step, $stepBytes)
             $stepHash = (Get-FileHash -LiteralPath $step).Hash
             $importedPath = Join-Path $run ($fixture + '.imported.prt')
-            $savedInput = $env:Modelryx_NX_TEST_STEP_INPUT
-            $savedOutput = $env:Modelryx_NX_TEST_STEP_OUTPUT
+            $savedInput = $env:MODELRYX_NX_TEST_STEP_INPUT
+            $savedOutput = $env:MODELRYX_NX_TEST_STEP_OUTPUT
             $savedNx = $env:UGII_BASE_DIR
             $runner = $null
             try {
-                $env:Modelryx_NX_TEST_STEP_INPUT = $step
-                $env:Modelryx_NX_TEST_STEP_OUTPUT = $importedPath
+                $env:MODELRYX_NX_TEST_STEP_INPUT = $step
+                $env:MODELRYX_NX_TEST_STEP_OUTPUT = $importedPath
                 $env:UGII_BASE_DIR = $NxDirectory
                 $journal = Join-Path $repo 'nx_worker\tests\import_native_test_step.py'
                 $runner = Start-Process -FilePath (Join-Path $NxDirectory 'NXBIN\run_journal.exe') -ArgumentList ('"' + $journal + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run ($fixture + '.import.log')) -RedirectStandardError (Join-Path $run ($fixture + '.import.err'))
@@ -653,8 +653,8 @@ try {
                 Assert ($runner.ExitCode -eq 0 -and (Test-Path -LiteralPath $importedPath)) "NX STEP re-import succeeded (exit $($runner.ExitCode)); see import logs"
             } finally {
                 if ($runner) { $runner.Dispose() }
-                $env:Modelryx_NX_TEST_STEP_INPUT = $savedInput
-                $env:Modelryx_NX_TEST_STEP_OUTPUT = $savedOutput
+                $env:MODELRYX_NX_TEST_STEP_INPUT = $savedInput
+                $env:MODELRYX_NX_TEST_STEP_OUTPUT = $savedOutput
                 $env:UGII_BASE_DIR = $savedNx
             }
             $importedHash = (Get-FileHash -LiteralPath $importedPath).Hash
@@ -749,7 +749,7 @@ try {
         $newChildren = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($process.Id)" | Where-Object Name -eq 'Modelryx.NX.Adapter.exe')
         Assert ($newChildren.Count -eq 0) 'restarted API has no duplicate adapter'
         $metrics = $client.GetStringAsync($base + '/metrics').GetAwaiter().GetResult()
-        Assert ($metrics -match '(?m)^Modelryx_nx_jobs_retained_unconfirmed_termination 1\r?$') 'retained termination metric is one'
+        Assert ($metrics -match '(?m)^MODELRYX_nx_jobs_retained_unconfirmed_termination 1\r?$') 'retained termination metric is one'
         $metrics | Set-Content (Join-Path $run 'recovery-metrics.txt')
         $checks.Add('Repeated restart preserves unconfirmed workspace beyond retention while ordinary expired job is cleaned')
         $checks.Add('No duplicate native adapter; retained-termination metric is accurate')

@@ -14,7 +14,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("evidence", type=Path)
 parser.add_argument("--configuration", default="Enhancement")
 args = parser.parse_args()
-repo = Path(__file__).resolve().parents[2]
+worker_root = Path(__file__).resolve().parents[1]
 expected = json.loads((args.evidence / "expected.json").read_text(encoding="utf-8-sig"))
 checks = []
 
@@ -238,14 +238,14 @@ for document in expected["documents"]:
         )
     output = directory / "normalized-validation"
     cli = (
-        repo
-        / "nx_worker/src/PartForge.NX.Cli/bin"
+        worker_root
+        / "src/Modelryx.NX.Cli/bin"
         / args.configuration
-        / "net8.0/PartForge.NX.Cli.dll"
+        / "net8.0/Modelryx.NX.Cli.dll"
     )
     subprocess.run(
         [
-            str(repo / ".local/dotnet/dotnet.exe"),
+            "dotnet",
             str(cli),
             str(directory / "evidence/pdf/nx.snapshot.json"),
             str(output),

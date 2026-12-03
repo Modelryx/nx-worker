@@ -31,7 +31,7 @@ public sealed class StepWorkerClient(HttpClient http, IConfiguration configurati
         HttpRequestMessage CreateRequest(HttpMethod method, string path)
         {
             var message = new HttpRequestMessage(method, new Uri(baseUri, path));
-            message.Headers.Add("X-modelryx-Worker-Key", apiKey);
+            message.Headers.Add("X-Modelryx-Worker-Key", apiKey);
             return message;
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

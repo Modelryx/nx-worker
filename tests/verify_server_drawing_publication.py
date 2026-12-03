@@ -1,4 +1,4 @@
-"""Opt-in live drawing qualification; creates labeled Items from generated NX fixtures."""
+"""Verify NX drawing publication on deployments with the dedicated NX worker settings API."""
 
 import argparse
 import hashlib
@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from pypdf import PdfReader
+from verify_server_publication import NX_JOB_TYPES, NX_PUBLICATION_JOB_TYPES
 
 
 def main():
@@ -24,10 +25,14 @@ def main():
         help="Operator-approved temporary server-wide NX target; restored after qualification",
     )
     args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[2]
+    worker_root = Path(__file__).resolve().parents[1]
+    server_root = Path(
+        os.environ.get("MODELRYX_SERVER_ROOT", worker_root.parent.parent / "Modelryx")
+    )
+    artifacts = worker_root / "artifacts"
     fixture = args.fixture_directory.resolve()
-    if (repo / "nx_worker/artifacts").resolve() not in fixture.parents:
-        raise ValueError("Use generated drawing fixtures under nx_worker/artifacts")
+    if artifacts.resolve() not in fixture.parents:
+        raise ValueError("Use generated drawing fixtures under the worker's artifacts directory")
     expected = json.loads((fixture / "expected.json").read_text())
     if (
         expected["provenance"]
@@ -35,17 +40,17 @@ def main():
     ):
         raise ValueError("Unexpected fixture provenance")
     settings = {}
-    for path in (repo / ".env", repo / "server/.env"):
+    for path in (server_root / ".env", server_root / "server/.env"):
         if path.exists():
             for line in path.read_text(encoding="utf-8-sig").splitlines():
                 key, separator, value = line.partition("=")
                 if separator and key.strip() in {
-                    "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
-                    "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
+                    "MODELRYX_BOOTSTRAP_ADMIN_USERNAME",
+                    "MODELRYX_BOOTSTRAP_ADMIN_PASSWORD",
                 }:
                     settings[key.strip()] = value.strip().strip('"').strip("'")
     run_id = uuid.uuid4().hex
-    evidence = repo / "nx_worker/artifacts" / ("server-drawing-" + run_id)
+    evidence = artifacts / ("server-drawing-" + run_id)
     evidence.mkdir()
     report = {"server": args.server_url, "checks": [], "items": []}
 
@@ -86,12 +91,12 @@ def main():
                 "/api/v1/auth/login",
                 json={
                     "username": os.environ.get(
-                        "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
-                        settings.get("PARTFORGE_BOOTSTRAP_ADMIN_USERNAME", "admin"),
+                        "MODELRYX_BOOTSTRAP_ADMIN_USERNAME",
+                        settings.get("MODELRYX_BOOTSTRAP_ADMIN_USERNAME", "admin"),
                     ),
                     "password": os.environ.get(
-                        "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
-                        settings.get("PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
+                        "MODELRYX_BOOTSTRAP_ADMIN_PASSWORD",
+                        settings.get("MODELRYX_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
                     ),
                 },
             ).json()
@@ -113,7 +118,7 @@ def main():
                 ).json()
                 check(
                     len(ongoing) < 200
-                    and not any(job["type"] == "NX_TO_PARTFORGE" for job in ongoing),
+                    and not any(job["type"] in NX_JOB_TYPES for job in ongoing),
                     "No existing NX jobs are queued/running before temporary qualification",
                 )
                 statuses = request("GET", "/api/v1/admin/cad-workers/status").json()
@@ -268,7 +273,7 @@ def main():
                         )
                     time.sleep(2)
                 check(
-                    all(job["type"] == "NX_TO_PARTFORGE" for job in jobs),
+                    all(job["type"] in NX_PUBLICATION_JOB_TYPES for job in jobs),
                     "Native drawing uses NX processing",
                 )
                 metadata = request(

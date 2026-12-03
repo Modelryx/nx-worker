@@ -1,9 +1,8 @@
 # Siemens NX worker design
 
 **Status:** The SDK-free core, conditional NX/Open adapter, standalone API service, package
-preprocessor, and administrator-visible remote endpoint probe are implemented in `nx_worker/`.
-Licensed-host qualification and server-side `.prt` job routing remain incomplete. A reachable,
-contract-compatible worker is therefore not a production routing target.
+preprocessor, and administrator-visible remote endpoint probe are implemented in this checkout.
+Production routing for `.prt` files requires a qualified, licensed worker.
 
 This document specializes the [generic CAD worker design guide](../integrations/new-cad-worker-guide.md)
 for Siemens NX. It is a design and qualification plan, not a claim that every NX installation has
@@ -11,16 +10,14 @@ the same translators or automation entitlements.
 
 ## Current operational boundary
 
-The PartForge server can hold a deployment default in `PARTFORGE_NX_WORKER_URL`, or an administrator
-can save an override under **Administrator → Operations → Licensed CAD servers**. The server checks
-the remote worker's `/health`, authenticated `/api/v1/capabilities`, and authenticated `/ready`
-endpoints. The Operations page distinguishes the endpoint configuration source, online contract state,
-development-only capability disclosure, and NX readiness reason.
+Register a qualified NX endpoint under **Administrator → External CAD Workers**. For a
+URL-only deployment, the Modelryx server can discover worker capabilities from
+`MODELRYX_CAD_WORKER_URL`. The worker exposes public `/health` and `/ready` probes and
+authenticates `/api/v1/capabilities` with the shared worker key.
 
-This connection is diagnostic only. The browser never calls the NX worker directly, and the server
-does not submit `.prt` files or authorize production routing based on this probe. Use
-`nx_worker/scripts/Test-NxWorkerEndpoint.ps1` for the same read-only verification from a host that can
-reach the worker.
+Use `scripts/Test-NxWorkerEndpoint.ps1` for a read-only check from a host that can reach
+the worker. A successful probe establishes connectivity and capability reporting.
+Production routing still requires a qualified worker.
 
 ## Intended scope
 
@@ -30,7 +27,7 @@ The first supported native documents should be:
 - NX drawings stored in `.prt` files;
 - package uploads containing a declared root `.prt` and its referenced parts.
 
-The worker must publish generic PartForge metadata, Artifacts, occurrences, `BomViewRevision`, and
+The worker must publish generic Modelryx metadata, Artifacts, occurrences, `BomViewRevision`, and
 `BomLine` records. NX-specific concepts belong in the raw snapshot or mapped configuration fields,
 not in a parallel NX product model.
 
@@ -63,7 +60,7 @@ Use direct GLB when all of the following pass on the production host:
 - the installed NX version exposes the exporter to the chosen unattended automation mechanism;
 - the worker account can acquire the required license without an interactive prompt;
 - export preserves assembly hierarchy and stable node-to-occurrence binding;
-- units, transforms, handedness, materials, and compression load correctly in the PartForge viewer;
+- units, transforms, handedness, materials, and compression load correctly in the Modelryx viewer;
 - deterministic settings can be applied without changing the source document.
 
 Treat this as a startup capability probe, for example `native_glb`, rather than a hard requirement.
@@ -112,7 +109,7 @@ occurrences with diagnostics.
 NX reference sets, arrangements, suppression, and promoted/deformed or other specialized component
 forms can change visible structure. Preserve their native values in the snapshot before deciding
 how they map to generic `included`, `excluded`, `reference`, or unresolved semantics. Publish each
-generated subassembly revision with its own BOM so recursive PartForge comparison and where-used
+generated subassembly revision with its own BOM so recursive Modelryx comparison and where-used
 remain generic.
 
 ## Geometry strategy

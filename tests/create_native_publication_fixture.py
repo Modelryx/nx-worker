@@ -6,7 +6,7 @@ from pathlib import Path
 
 import NXOpen
 
-directory = Path(os.environ["PARTFORGE_NX_PUBLICATION_FIXTURE_DIRECTORY"]).resolve()
+directory = Path(os.environ["MODELRYX_NX_PUBLICATION_FIXTURE_DIRECTORY"]).resolve()
 artifacts = (Path(__file__).resolve().parents[1] / "artifacts").resolve()
 if artifacts not in directory.parents or directory.exists():
     raise RuntimeError(

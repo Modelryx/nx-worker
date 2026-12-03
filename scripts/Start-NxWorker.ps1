@@ -110,7 +110,7 @@ foreach ($path in @($adapter, $api)) {
 New-Item -ItemType Directory -Path $DataDirectory -Force | Out-Null
 $previous = @{}
 foreach ($name in @(
-    'Modelryx_NXOPEN_DIR', 'Modelryx_NX_NATIVE_ENABLED', 'UGII_BASE_DIR', 'PATH',
+    'MODELRYX_NXOPEN_DIR', 'MODELRYX_NX_NATIVE_ENABLED', 'UGII_BASE_DIR', 'PATH',
     'ASPNETCORE_URLS', 'Worker__ApiKey', 'Worker__DataDirectory', 'Worker__AdapterExecutable',
     'Worker__ProcessingEnabled', 'Worker__AllowUnqualifiedAdapter',
     'Worker__NativeProcessingQualified', 'Worker__NativeGlbQualified', 'Worker__NativeLicenseFeatures', 'Worker__AssemblyGlbEnabled'
@@ -118,7 +118,7 @@ foreach ($name in @(
 )) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 try {
-    $env:Modelryx_NXOPEN_DIR = $managedCore
+    $env:MODELRYX_NXOPEN_DIR = $managedCore
     $env:UGII_BASE_DIR = $nx
     if (-not (($env:PATH -split ';') | Where-Object { $_ -and [IO.Path]::GetFullPath($_).Equals($nxBin, [StringComparison]::OrdinalIgnoreCase) })) {
         $env:PATH = "$nxBin;$env:PATH"
@@ -134,7 +134,7 @@ try {
     $env:Worker__DrawingProcessingEnabled = if ($EnableDevelopmentDrawings) { 'true' } else { 'false' }
     $env:Worker__DrawingPdfEnabled = if ($EnableDevelopmentDrawingPdf) { 'true' } else { 'false' }
     $env:Worker__NativeLicenseFeatures = $RequiredLicenseFeature -join ';'
-    $env:Modelryx_NX_NATIVE_ENABLED = if ($EnableDevelopmentNativeProcessing) { 'true' } else { 'false' }
+    $env:MODELRYX_NX_NATIVE_ENABLED = if ($EnableDevelopmentNativeProcessing) { 'true' } else { 'false' }
     $env:Worker__ProcessingEnabled = if ($EnableDevelopmentNativeProcessing) { 'true' } else { 'false' }
     $env:Worker__AllowUnqualifiedAdapter = if ($EnableDevelopmentNativeProcessing) { 'true' } else { 'false' }
 

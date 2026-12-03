@@ -9,10 +9,10 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $dotnet = Join-Path $repo '.local\dotnet\dotnet.exe'
 $adapter = Join-Path $repo "nx_worker\src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
 $preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
-$env:Modelryx_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
+$env:MODELRYX_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
 $env:UGII_BASE_DIR = $NxDirectory
 $env:PATH = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
-$env:Modelryx_NX_NATIVE_ENABLED = 'true'
+$env:MODELRYX_NX_NATIVE_ENABLED = 'true'
 $run = Join-Path $repo ('nx_worker\artifacts\enhancement-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
 $checks = New-Object 'System.Collections.Generic.List[string]'
@@ -33,9 +33,9 @@ function Extract([string]$workspace, [string]$rootPath, [string]$name, [string]$
     New-Item -ItemType Directory -Path $diagnostics -Force | Out-Null
     $start.EnvironmentVariables['UGII_TMP_DIR'] = $diagnostics
     $start.EnvironmentVariables['TEMP'] = $diagnostics; $start.EnvironmentVariables['TMP'] = $diagnostics
-    $start.EnvironmentVariables['Modelryx_NX_DRAWING_ENABLED'] = 'true'
-    $start.EnvironmentVariables['Modelryx_NX_TRACE_ERRORS'] = 'true'
-    $start.EnvironmentVariables['Modelryx_NX_DRAWING_PDF_ENABLED'] = $pdf.ToString()
+    $start.EnvironmentVariables['MODELRYX_NX_DRAWING_ENABLED'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NX_TRACE_ERRORS'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NX_DRAWING_PDF_ENABLED'] = $pdf.ToString()
     $process = [Diagnostics.Process]::Start($start)
     $stdout = $process.StandardOutput.ReadToEndAsync(); $stderr = $process.StandardError.ReadToEndAsync()
     try {
@@ -68,7 +68,7 @@ try {
     $workspace = Join-Path $run 'assembly'
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $workspace)
     $fixtureRoot = Join-Path $workspace $package.root_logical_path
-    $env:Modelryx_NX_SELECTION_FIXTURE_ROOT = $fixtureRoot
+    $env:MODELRYX_NX_SELECTION_FIXTURE_ROOT = $fixtureRoot
     $fixtureDiagnostics = Join-Path $run 'journal-diagnostics'
     New-Item -ItemType Directory -Path $fixtureDiagnostics | Out-Null
     $env:UGII_TMP_DIR = $fixtureDiagnostics

@@ -4,7 +4,7 @@ from pathlib import Path
 import NXOpen
 
 
-root = Path(os.environ["PARTFORGE_NX_ASSEMBLY_ATTRIBUTE_ROOT"]).resolve()
+root = Path(os.environ["MODELRYX_NX_ASSEMBLY_ATTRIBUTE_ROOT"]).resolve()
 if not root.is_file():
     raise RuntimeError("Assembly fixture root does not exist: " + str(root))
 
@@ -16,10 +16,10 @@ try:
     if not children:
         raise RuntimeError("Assembly fixture has no component occurrences")
     children[0].SetUserAttribute(
-        "PARTFORGE_OCCURRENCE_NOTE", -1, "fixture-placement-only", NXOpen.Update.Option.Now
+        "Modelryx_OCCURRENCE_NOTE", -1, "fixture-placement-only", NXOpen.Update.Option.Now
     )
     part.SetUserAttribute(
-        "PARTFORGE_ASSEMBLY_NOTE", -1, "fixture-root-only", NXOpen.Update.Option.Now
+        "Modelryx_ASSEMBLY_NOTE", -1, "fixture-root-only", NXOpen.Update.Option.Now
     )
     save_status = part.Save(
         NXOpen.BasePart.SaveComponents.FalseValue, NXOpen.BasePart.CloseAfterSave.FalseValue

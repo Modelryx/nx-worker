@@ -19,14 +19,14 @@ foreach ($name in @('toycar_assy.prt','toycar_axle_assy.prt','toycar_axle.prt','
     $hashes[$name] = (Get-FileHash -LiteralPath (Join-Path $samples $name)).Hash
 }
 $previous = @{}
-foreach ($name in @('Modelryx_NXOPEN_DIR','Modelryx_NX_NATIVE_ENABLED','UGII_BASE_DIR','PATH')) {
+foreach ($name in @('MODELRYX_NXOPEN_DIR','MODELRYX_NX_NATIVE_ENABLED','UGII_BASE_DIR','PATH')) {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 $process = $null
 function Assert($condition, [string]$message) { if (!$condition) { throw "Assertion failed: $message" } }
 try {
-    $env:Modelryx_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
-    $env:Modelryx_NX_NATIVE_ENABLED = 'true'
+    $env:MODELRYX_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
+    $env:MODELRYX_NX_NATIVE_ENABLED = 'true'
     $env:UGII_BASE_DIR = $NxDirectory
     $env:PATH = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
     $package = Join-Path $run 'assembly.zip'

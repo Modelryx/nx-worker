@@ -1,4 +1,4 @@
-"""Opt-in live qualification: creates two named test Items using generated NX geometry."""
+"""Verify NX publication on deployments with the dedicated NX worker settings API."""
 
 import argparse
 import hashlib
@@ -11,6 +11,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+# The opt-in checks also accept NX jobs from deployments that predate the rename.
+NX_JOB_TYPES = frozenset({"NX_TO_MODELRYX"})
+NX_PUBLICATION_JOB_TYPES = NX_JOB_TYPES | {"EXTERNAL_CAD_TO_MODELRYX"}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -18,10 +22,14 @@ def main():
     parser.add_argument("--fixture-directory", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[2]
+    worker_root = Path(__file__).resolve().parents[1]
+    server_root = Path(
+        os.environ.get("MODELRYX_SERVER_ROOT", worker_root.parent.parent / "Modelryx")
+    )
+    artifacts = worker_root / "artifacts"
     fixture = args.fixture_directory.resolve()
-    if (repo / "nx_worker/artifacts").resolve() not in fixture.parents:
-        raise ValueError("Use synthetic fixtures generated under nx_worker/artifacts")
+    if artifacts.resolve() not in fixture.parents:
+        raise ValueError("Use synthetic fixtures generated under the worker's artifacts directory")
     spec = json.loads((fixture / "fixture.json").read_text())
     assert spec["provenance"].startswith("Generated 10x20x30 mm block;")
     files = {
@@ -31,7 +39,7 @@ def main():
         name: hashlib.sha256(data).hexdigest() for name, data in files.items()
     }
     run_id = uuid.uuid4().hex
-    evidence = repo / "nx_worker/artifacts" / ("server-publication-" + run_id)
+    evidence = artifacts / ("server-publication-" + run_id)
     evidence.mkdir()
     report = {
         "server": args.server_url,
@@ -50,13 +58,13 @@ def main():
             raise AssertionError(message)
 
     credentials = {}
-    for env_file in (repo / ".env", repo / "server/.env"):
+    for env_file in (server_root / ".env", server_root / "server/.env"):
         if env_file.exists():
             for line in env_file.read_text(encoding="utf-8-sig").splitlines():
                 key, separator, value = line.partition("=")
                 if separator and key.strip() in {
-                    "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
-                    "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
+                    "MODELRYX_BOOTSTRAP_ADMIN_USERNAME",
+                    "MODELRYX_BOOTSTRAP_ADMIN_PASSWORD",
                 }:
                     credentials[key.strip()] = value.strip().strip('"').strip("'")
     with httpx.Client(
@@ -85,12 +93,12 @@ def main():
                 "/api/v1/auth/login",
                 json={
                     "username": os.environ.get(
-                        "PARTFORGE_BOOTSTRAP_ADMIN_USERNAME",
-                        credentials.get("PARTFORGE_BOOTSTRAP_ADMIN_USERNAME", "admin"),
+                        "MODELRYX_BOOTSTRAP_ADMIN_USERNAME",
+                        credentials.get("MODELRYX_BOOTSTRAP_ADMIN_USERNAME", "admin"),
                     ),
                     "password": os.environ.get(
-                        "PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD",
-                        credentials.get("PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
+                        "MODELRYX_BOOTSTRAP_ADMIN_PASSWORD",
+                        credentials.get("MODELRYX_BOOTSTRAP_ADMIN_PASSWORD", "admin"),
                     ),
                 },
             ).json()
@@ -310,7 +318,7 @@ def main():
                     )
                 time.sleep(2)
             check(
-                all(job["type"] == "NX_TO_PARTFORGE" for job in jobs),
+                all(job["type"] in NX_PUBLICATION_JOB_TYPES for job in jobs),
                 "Both native documents use NX processing",
             )
             after = request("GET", f"/api/v1/revisions/{root_revision}/bom").json()

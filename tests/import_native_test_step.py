@@ -3,8 +3,8 @@ import os
 from pathlib import Path
 import NXOpen
 
-source = Path(os.environ["PARTFORGE_NX_TEST_STEP_INPUT"]).resolve()
-output = Path(os.environ["PARTFORGE_NX_TEST_STEP_OUTPUT"]).resolve()
+source = Path(os.environ["MODELRYX_NX_TEST_STEP_INPUT"]).resolve()
+output = Path(os.environ["MODELRYX_NX_TEST_STEP_OUTPUT"]).resolve()
 nx = Path(os.environ["UGII_BASE_DIR"])
 if not source.is_file() or output.exists() or output.suffix.lower() != ".prt":
     raise RuntimeError("Expected an existing STEP and a new .prt output path")

@@ -10,14 +10,14 @@ import NXOpen.Annotations
 import NXOpen.Drawings
 import NXOpen.UF
 
-directory = Path(os.environ["PARTFORGE_NX_DRAWING_FIXTURE_DIRECTORY"]).resolve()
+directory = Path(os.environ["MODELRYX_NX_DRAWING_FIXTURE_DIRECTORY"]).resolve()
 artifacts = (Path(__file__).resolve().parents[1] / "artifacts").resolve()
 if artifacts not in directory.parents or directory.exists():
     raise RuntimeError("Use a new fixture directory below nx_worker/artifacts")
 directory.mkdir(parents=True)
 session = NXOpen.Session.GetSession()
 uf = NXOpen.UF.UFSession.GetUFSession()
-advanced = os.environ.get("PARTFORGE_NX_ADVANCED_DRAWING_FIXTURE") == "true"
+advanced = os.environ.get("MODELRYX_NX_ADVANCED_DRAWING_FIXTURE") == "true"
 if advanced:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from native_drawing_advanced_fixture import add_advanced_pmi

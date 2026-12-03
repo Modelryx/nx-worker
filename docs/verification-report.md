@@ -521,7 +521,7 @@ staged both native files, committed two uniquely named qualification Items throu
 and allowed the deployed server/general worker/NX adapter/converter pipeline to publish the results.
 All **15 live checks passed**, including:
 
-- Both `NX_TO_Modelryx` jobs reached `SUCCEEDED`/`COMPLETED`.
+- Both NX processing jobs reached `SUCCEEDED`/`COMPLETED`.
 - Two repeated BOM placements retain one explicit managed child revision.
 - Repeating the same commit is idempotent.
 - Publication preserves BOM line identities, child revisions, quantities and transforms.

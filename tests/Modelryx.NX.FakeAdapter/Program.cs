@@ -11,7 +11,7 @@ if (request.Arrangement == "test-timeout") await Task.Delay(TimeSpan.FromSeconds
 if (request.Arrangement == "test-large-stderr") await Console.Error.WriteAsync(new string('e', 200_000));
 if (request.Arrangement is "test-diagnostics" or "test-diagnostics-overflow")
 {
-    var diagnostics = Environment.GetEnvironmentVariable("modelryx_NX_DIAGNOSTICS_DIR")
+    var diagnostics = Environment.GetEnvironmentVariable("MODELRYX_NX_DIAGNOSTICS_DIR")
         ?? throw new InvalidOperationException("The adapter diagnostics directory was not configured.");
     if (!Path.GetFullPath(Directory.GetCurrentDirectory()).Equals(Path.GetFullPath(request.WorkspacePath), StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("The adapter working directory is not the job workspace.");

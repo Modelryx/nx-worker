@@ -420,7 +420,7 @@ public sealed class NxExtractionService(INxExtractionBackend backend, string ada
         catch (OperationCanceledException) { throw; }
         catch (Exception error)
         {
-            if (string.Equals(Environment.GetEnvironmentVariable("modelryx_NX_TRACE_ERRORS"), "true",
+            if (string.Equals(Environment.GetEnvironmentVariable("MODELRYX_NX_TRACE_ERRORS"), "true",
                     StringComparison.OrdinalIgnoreCase)) Console.Error.WriteLine(error);
             return Failure(request, "NX_EXTRACTION_FAILED", error.Message,
                 error is IOException or TimeoutException, "native_extraction", probe.NxVersion);

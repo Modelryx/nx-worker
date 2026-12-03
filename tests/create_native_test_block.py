@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import NXOpen
 
-directory = Path(os.environ["PARTFORGE_NX_TEST_FIXTURE_DIRECTORY"]).resolve()
+directory = Path(os.environ["MODELRYX_NX_TEST_FIXTURE_DIRECTORY"]).resolve()
 directory.mkdir(parents=True, exist_ok=True)
 session = NXOpen.Session.GetSession()
 for name, units, lengths in (

@@ -4,12 +4,12 @@ from pathlib import Path
 import NXOpen
 import NXOpen.UF
 
-directory = Path(os.environ["PARTFORGE_NX_TEST_FIXTURE_DIRECTORY"]).resolve()
+directory = Path(os.environ["MODELRYX_NX_TEST_FIXTURE_DIRECTORY"]).resolve()
 directory.mkdir(parents=True, exist_ok=True)
 session = NXOpen.Session.GetSession()
 uf = NXOpen.UF.UFSession.GetUFSession()
 for name in ("empty-part.prt", "sheet-part.prt"):
-    selected = os.environ.get("PARTFORGE_NX_TEST_FIXTURE_NAME")
+    selected = os.environ.get("MODELRYX_NX_TEST_FIXTURE_NAME")
     if selected and selected != name:
         continue
     output = directory / name

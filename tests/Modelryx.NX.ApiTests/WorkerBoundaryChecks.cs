@@ -39,7 +39,7 @@ internal static class WorkerBoundaryChecks
             start.ArgumentList.Add("--request");
             start.ArgumentList.Add(requestPath);
             // Exercise the real entry point without starting or requiring a licensed NX session.
-            start.Environment["modelryx_NX_NATIVE_ENABLED"] = "false";
+            start.Environment["MODELRYX_NX_NATIVE_ENABLED"] = "false";
             start.Environment["MODELRYX_NXOPEN_DIR"] = "";
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();

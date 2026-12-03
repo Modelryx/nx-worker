@@ -2,7 +2,6 @@
 
 import json
 import sys
-import uuid
 from pathlib import Path
 
 import httpx
@@ -12,13 +11,16 @@ import verify_server_drawing_publication as qualification
 
 @pytest.mark.parametrize("restore_failure", [False, True])
 def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
-    monkeypatch, capsys, restore_failure
+    monkeypatch, capsys, tmp_path, restore_failure
 ):
-    repo = Path(__file__).resolve().parents[2]
-    fixture = (
-        repo / "nx_worker/artifacts" / ("drawing-control-test-" + uuid.uuid4().hex)
+    monkeypatch.setattr(
+        qualification,
+        "__file__",
+        str(tmp_path / "tests/verify_server_drawing_publication.py"),
     )
-    fixture.mkdir()
+    monkeypatch.setenv("MODELRYX_SERVER_ROOT", str(tmp_path / "server-checkout"))
+    fixture = tmp_path / "artifacts/drawing-control-test"
+    fixture.mkdir(parents=True)
     (fixture / "expected.json").write_text(
         json.dumps(
             {
@@ -39,7 +41,10 @@ def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
     def handle(request):
         path = request.url.path
         if path == "/api/v1/auth/login":
-            assert json.loads(request.content)["password"] == "unit-test-password"
+            assert json.loads(request.content) == {
+                "username": "unit-test-user",
+                "password": "unit-test-password",
+            }
             return httpx.Response(200, json={"access_token": "unit-test-token"})
         if path == "/api/v1/processing-jobs":
             return httpx.Response(200, json=[])
@@ -77,8 +82,8 @@ def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
         "Client",
         lambda **kwargs: real_client(transport=httpx.MockTransport(handle), **kwargs),
     )
-    monkeypatch.setenv("PARTFORGE_BOOTSTRAP_ADMIN_USERNAME", "unit-test-user")
-    monkeypatch.setenv("PARTFORGE_BOOTSTRAP_ADMIN_PASSWORD", "unit-test-password")
+    monkeypatch.setenv("MODELRYX_BOOTSTRAP_ADMIN_USERNAME", "unit-test-user")
+    monkeypatch.setenv("MODELRYX_BOOTSTRAP_ADMIN_PASSWORD", "unit-test-password")
     monkeypatch.setattr(
         sys,
         "argv",

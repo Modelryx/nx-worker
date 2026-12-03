@@ -39,11 +39,11 @@ function Extract([string]$workspace, [string]$filename, [string]$mode, [bool]$pd
     $start.FileName=$adapter; $start.Arguments='--request "' + $requestPath + '"'
     $start.WorkingDirectory=$workspace; $start.UseShellExecute=$false; $start.CreateNoWindow=$true
     $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
-    $start.EnvironmentVariables['Modelryx_NXOPEN_DIR'] = Join-Path $NxDirectory 'NXBIN\managed_core'
-    $start.EnvironmentVariables['Modelryx_NX_NATIVE_ENABLED'] = 'true'
-    $start.EnvironmentVariables['Modelryx_NX_DRAWING_ENABLED'] = 'true'
-    $start.EnvironmentVariables['Modelryx_NX_DRAWING_PDF_ENABLED'] = $pdf.ToString()
-    $start.EnvironmentVariables['Modelryx_NX_TRACE_ERRORS'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NXOPEN_DIR'] = Join-Path $NxDirectory 'NXBIN\managed_core'
+    $start.EnvironmentVariables['MODELRYX_NX_NATIVE_ENABLED'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NX_DRAWING_ENABLED'] = 'true'
+    $start.EnvironmentVariables['MODELRYX_NX_DRAWING_PDF_ENABLED'] = $pdf.ToString()
+    $start.EnvironmentVariables['MODELRYX_NX_TRACE_ERRORS'] = 'true'
     foreach($key in @('TEMP','TMP','UGII_TMP_DIR')) { $start.EnvironmentVariables[$key]=$diagnostics }
     $process=[Diagnostics.Process]::Start($start)
     $stdout=$process.StandardOutput.ReadToEndAsync(); $stderr=$process.StandardError.ReadToEndAsync()

@@ -6,11 +6,11 @@ $originalLauncher = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\Start-
 $tempParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $testRoot = Join-Path $tempParent ('Modelryx-nx-launcher-' + [guid]::NewGuid().ToString('N'))
 $previousKey = [Environment]::GetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', 'Process')
-$previousCapture = [Environment]::GetEnvironmentVariable('Modelryx_TEST_CAPTURE_PATH', 'Process')
+$previousCapture = [Environment]::GetEnvironmentVariable('MODELRYX_TEST_CAPTURE_PATH', 'Process')
 
 function Invoke-LauncherCheck([string]$ExpectedKey, [string]$Label, [string]$ApiKey = '', [string]$RuntimeDirectory = '') {
     $capture = Join-Path $testRoot ($Label + '.txt')
-    [Environment]::SetEnvironmentVariable('Modelryx_TEST_CAPTURE_PATH', $capture, 'Process')
+    [Environment]::SetEnvironmentVariable('MODELRYX_TEST_CAPTURE_PATH', $capture, 'Process')
     $arguments = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $launcher,
         '-Dotnet', $fakeDotnet, '-NxDirectory', $nx, '-DataDirectory', (Join-Path $testRoot ($Label + '-data'))
@@ -58,8 +58,8 @@ try {
     }
     $fakeDotnet = Join-Path $testRoot 'fake-dotnet.cmd'
     Set-Content -LiteralPath $fakeDotnet -Encoding ASCII -Value @('@echo off',
-        'echo %Worker__ApiKey%>"%Modelryx_TEST_CAPTURE_PATH%"',
-        '(echo %Worker__AdapterExecutable%&echo %Worker__DrawingProcessingEnabled%&echo %Worker__DrawingPdfEnabled%&echo %Worker__NativeProcessingQualified%)>"%Modelryx_TEST_CAPTURE_PATH%.options"',
+        'echo %Worker__ApiKey%>"%MODELRYX_TEST_CAPTURE_PATH%"',
+        '(echo %Worker__AdapterExecutable%&echo %Worker__DrawingProcessingEnabled%&echo %Worker__DrawingPdfEnabled%&echo %Worker__NativeProcessingQualified%)>"%MODELRYX_TEST_CAPTURE_PATH%.options"',
         'exit /b 0')
 
     [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $null, 'Process')
@@ -77,7 +77,7 @@ try {
 }
 finally {
     [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $previousKey, 'Process')
-    [Environment]::SetEnvironmentVariable('Modelryx_TEST_CAPTURE_PATH', $previousCapture, 'Process')
+    [Environment]::SetEnvironmentVariable('MODELRYX_TEST_CAPTURE_PATH', $previousCapture, 'Process')
     $resolved = [IO.Path]::GetFullPath($testRoot)
     if (-not $resolved.StartsWith($tempParent + '\', [StringComparison]::OrdinalIgnoreCase) -or
         [IO.Path]::GetFileName($resolved) -notlike 'Modelryx-nx-launcher-*') { throw 'Refusing cleanup outside the test-owned directory.' }

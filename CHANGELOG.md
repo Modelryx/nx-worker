@@ -23,9 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SDK-free automation layer with replaceable dependency-analysis contracts
 - Explicit-dependency preprocessor for portable `.prt` packages
 
-### Changed
-- Project renamed from PartForge to Modelryx
-
 ### Fixed
 - Preserve identity aliases, mixed model/drawing evidence, prototype properties, material assignments,
   feature parameters and suppression, indexed attributes, and typed expression evidence through conversion.
@@ -50,28 +47,3 @@ Versions follow [Semantic Versioning](https://semver.org/):
 - **MAJOR**: Breaking changes
 - **MINOR**: New features (backward compatible)
 - **PATCH**: Bug fixes (backward compatible)
-
-## Migration Guide
-
-### From PartForge to Modelryx
-
-If you were using the PartForge version of this project, here's what changed:
-
-1. **Namespace Updates**: All namespaces changed from `PartForge.NX.*` to `Modelryx.NX.*`
-   ```csharp
-   // Old
-   using PartForge.NX.Api;
-   
-   // New
-   using Modelryx.NX.Api;
-   ```
-
-2. **Project Names**: All project names were updated
-   - `PartForge.NX.Adapter` → `Modelryx.NX.Adapter`
-   - `PartForge.NX.Api` → `Modelryx.NX.Api`
-   - etc.
-
-3. **Environment Variables**: If you used `PARTFORGE_*` environment variables, update them:
-   - `PARTFORGE_NXOPEN_DIR` → `MODELRYX_NXOPEN_DIR`
-
-All functionality remains the same; only names have changed.

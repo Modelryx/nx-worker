@@ -305,7 +305,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         var reserved = (manager.GetReservedLicenses(null) ?? [])
             .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
-        var required = (Environment.GetEnvironmentVariable("modelryx_NX_REQUIRED_LICENSES") ?? string.Empty)
+        var required = (Environment.GetEnvironmentVariable("MODELRYX_NX_REQUIRED_LICENSES") ?? string.Empty)
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray();
         var reservedSet = reserved.ToHashSet(StringComparer.OrdinalIgnoreCase);
