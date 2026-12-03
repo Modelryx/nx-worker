@@ -99,6 +99,17 @@ Assert(NativeCapabilities.OutputRoles(false).Length == 0 &&
 Assert(!NativeCapabilities.Available(false, true, true) && !NativeCapabilities.Available(true, false, true) &&
        !NativeCapabilities.Available(true, true, false) && NativeCapabilities.Available(true, true, true),
     "native capabilities require an adapter, enabled processing and qualification");
+var qualifiedProfile = NativeCapabilities.PreferredOutputs(true, assemblyQualified: true,
+    drawingQualified: true, glbQualified: true, drawingPdfEnabled: true);
+Assert(qualifiedProfile.Keys.SequenceEqual(["part", "assembly", "drawing"]) &&
+       qualifiedProfile["part"].SequenceEqual(["glb"]) && qualifiedProfile["assembly"].Length == 0 &&
+       qualifiedProfile["drawing"].SequenceEqual(["drawing-pdf"]) &&
+       NativeCapabilities.OutputRoles(true, qualifiedProfile.Values.SelectMany(roles => roles))
+           .SequenceEqual(["native-snapshot", "part-metadata", "model-preview", "glb", "drawing-pdf"]),
+    "qualified optional roles match the server's per-document processing profile");
+Assert(NativeCapabilities.PreferredOutputs(false, true, true, true, true).Count == 0 &&
+       NativeCapabilities.PreferredOutputs(true, drawingPdfEnabled: true).Keys.SequenceEqual(["part"]),
+    "optional settings cannot qualify a host or enable drawing publication on their own");
 Assert(NativeCapabilities.DevelopmentDocumentKinds(true, true).Contains("drawing") &&
        NativeCapabilities.DevelopmentFeatures(true, true).Contains("drawing-metadata-v1") &&
        NativeCapabilities.DevelopmentDocumentKinds(false, true).Length == 0,

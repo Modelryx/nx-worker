@@ -4,9 +4,8 @@
 preprocessor, and administrator-visible remote endpoint probe are implemented in this checkout.
 Production routing for `.prt` files requires a qualified, licensed worker.
 
-This document specializes the [generic CAD worker design guide](../integrations/new-cad-worker-guide.md)
-for Siemens NX. It is a design and qualification plan, not a claim that every NX installation has
-the same translators or automation entitlements.
+This document specializes the Modelryx server repository's `docs/workers/new-cad-worker-guide.md`
+for Siemens NX. Translator and automation availability depend on the licensed installation.
 
 ## Current operational boundary
 
@@ -27,9 +26,9 @@ The first supported native documents should be:
 - NX drawings stored in `.prt` files;
 - package uploads containing a declared root `.prt` and its referenced parts.
 
-The worker must publish generic Modelryx metadata, Artifacts, occurrences, `BomViewRevision`, and
-`BomLine` records. NX-specific concepts belong in the raw snapshot or mapped configuration fields,
-not in a parallel NX product model.
+The worker supplies Modelryx PartMetadata, navigation and native occurrence evidence. The server owns
+artifact publication and managed BOM records. NX-specific facts remain available in the raw snapshot
+or in mapped configuration fields.
 
 ## Recommended architecture
 
@@ -55,7 +54,7 @@ arrangements, exploded states, cameras, decals, and visual materials. Siemens pr
 Reality as a license/package-dependent product capability, so its presence must be probed on the
 actual worker host.
 
-Use direct GLB when all of the following pass on the production host:
+Enable preferred part GLB after all of the following pass on the production host:
 
 - the installed NX version exposes the exporter to the chosen unattended automation mechanism;
 - the worker account can acquire the required license without an interactive prompt;
@@ -134,8 +133,8 @@ may be a partial representation failure if normalized drawing metadata was extra
 
 ## Package and load policy
 
-Follow [CAD root-document packaging](../architecture/cad-root-document-packaging.md). Reconstruct safe relative
-paths in a unique workspace. Open the temporary root read-only and direct NX reference resolution
+Follow the source contract in the Modelryx server's worker guide. Reconstruct safe relative paths
+in a unique workspace. Open the temporary root read-only and direct NX reference resolution
 only to that workspace. Do not search arbitrary host directories, user profiles, or production
 Teamcenter caches to make a broken upload appear complete.
 

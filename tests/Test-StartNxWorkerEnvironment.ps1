@@ -5,6 +5,7 @@ if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Write-Output 'SKIP: NX laun
 $originalLauncher = Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\Start-NxWorker.ps1'
 $tempParent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $testRoot = Join-Path $tempParent ('Modelryx-nx-launcher-' + [guid]::NewGuid().ToString('N'))
+$previousApiKey = [Environment]::GetEnvironmentVariable('Worker__ApiKey', 'Process')
 $previousKey = [Environment]::GetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', 'Process')
 $previousCapture = [Environment]::GetEnvironmentVariable('MODELRYX_TEST_CAPTURE_PATH', 'Process')
 
@@ -62,11 +63,15 @@ try {
         '(echo %Worker__AdapterExecutable%&echo %Worker__DrawingProcessingEnabled%&echo %Worker__DrawingPdfEnabled%&echo %Worker__NativeProcessingQualified%)>"%MODELRYX_TEST_CAPTURE_PATH%.options"',
         'exit /b 0')
 
+    [Environment]::SetEnvironmentVariable('Worker__ApiKey', $null, 'Process')
     [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $null, 'Process')
     Invoke-LauncherCheck -ExpectedKey 'from-root-env' -Label 'root-env'
     [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', 'from-process-env', 'Process')
     Invoke-LauncherCheck -ExpectedKey 'from-process-env' -Label 'process-env'
+    [Environment]::SetEnvironmentVariable('Worker__ApiKey', 'from-worker-env', 'Process')
+    Invoke-LauncherCheck -ExpectedKey 'from-worker-env' -Label 'worker-env'
     Invoke-LauncherCheck -ExpectedKey 'from-argument' -Label 'argument' -ApiKey 'from-argument'
+    [Environment]::SetEnvironmentVariable('Worker__ApiKey', $null, 'Process')
     $runtime = Join-Path $testRoot 'versioned-runtime'
     foreach ($relative in @('adapter\Modelryx.NX.Adapter.exe', 'api\Modelryx.NX.Api.dll')) {
         $path = Join-Path $runtime $relative
@@ -76,6 +81,7 @@ try {
     Invoke-LauncherCheck -ExpectedKey 'from-process-env' -Label 'versioned-drawings' -RuntimeDirectory $runtime
 }
 finally {
+    [Environment]::SetEnvironmentVariable('Worker__ApiKey', $previousApiKey, 'Process')
     [Environment]::SetEnvironmentVariable('MODELRYX_INTERNAL_WORKER_KEY', $previousKey, 'Process')
     [Environment]::SetEnvironmentVariable('MODELRYX_TEST_CAPTURE_PATH', $previousCapture, 'Process')
     $resolved = [IO.Path]::GetFullPath($testRoot)

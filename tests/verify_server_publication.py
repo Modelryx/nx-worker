@@ -1,4 +1,4 @@
-"""Verify NX publication on deployments with the dedicated NX worker settings API."""
+"""Verify managed NX publication through a registered external CAD worker."""
 
 import argparse
 import hashlib
@@ -11,9 +11,38 @@ from urllib.parse import urlsplit
 
 import httpx
 
-# The opt-in checks also accept NX jobs from deployments that predate the rename.
-NX_JOB_TYPES = frozenset({"NX_TO_MODELRYX"})
-NX_PUBLICATION_JOB_TYPES = NX_JOB_TYPES | {"EXTERNAL_CAD_TO_MODELRYX"}
+EXTERNAL_WORKERS = "/api/v1/admin/external-workers"
+EXTERNAL_JOB_TYPE = "EXTERNAL_CAD_TO_MODELRYX"
+
+
+def nx_registration(request):
+    registrations = request("GET", EXTERNAL_WORKERS).json()
+    candidates = [
+        worker
+        for worker in registrations
+        if worker["enabled"]
+        and worker["capabilities"]["cadSystem"] == "siemens_nx"
+        and ".prt" in worker["capabilities"]["sourceExtensions"]
+    ]
+    if len(candidates) != 1:
+        raise RuntimeError(
+            "Expected exactly one enabled Siemens NX registration for .prt"
+        )
+    return candidates[0]
+
+
+def nx_status(request, worker_id):
+    statuses = request("GET", f"{EXTERNAL_WORKERS}/status").json()
+    return next((worker for worker in statuses if worker["id"] == worker_id), {})
+
+
+def is_nx_job(job, worker_url):
+    remote = (job.get("diagnostics_json") or {}).get("remote", {})
+    return (
+        job["type"] == EXTERNAL_JOB_TYPE
+        and remote.get("cad_system") == "siemens_nx"
+        and remote.get("server") == worker_url.rstrip("/")
+    )
 
 
 def main():
@@ -29,7 +58,9 @@ def main():
     artifacts = worker_root / "artifacts"
     fixture = args.fixture_directory.resolve()
     if artifacts.resolve() not in fixture.parents:
-        raise ValueError("Use synthetic fixtures generated under the worker's artifacts directory")
+        raise ValueError(
+            "Use synthetic fixtures generated under the worker's artifacts directory"
+        )
     spec = json.loads((fixture / "fixture.json").read_text())
     assert spec["provenance"].startswith("Generated 10x20x30 mm block;")
     files = {
@@ -104,17 +135,14 @@ def main():
             ).json()
             client.headers["Authorization"] = "Bearer " + login["access_token"]
             del login
-            workers = request("GET", "/api/v1/admin/cad-workers/status").json()
-            save("worker-status.json", workers)
-            nx = workers["nx"]
+            worker = nx_registration(request)
+            nx = nx_status(request, worker["id"])
+            save("worker-status.json", nx)
             check(
-                nx["availability"] == "ONLINE",
-                "Server reaches its configured NX worker",
-            )
-            check(
-                nx["capabilities"].get("nativeProcessingQualified") is True
-                or nx["capabilities"].get("development", {}).get("enabled") is True,
-                "NX worker advertises processing without changing qualification flags",
+                nx.get("availability") == "ONLINE"
+                and {"part", "assembly"}
+                <= set(nx.get("capabilities", {}).get("documentKinds", [])),
+                "Registered NX worker is ready for parts and assemblies",
             )
             staged = request(
                 "POST",
@@ -318,7 +346,7 @@ def main():
                     )
                 time.sleep(2)
             check(
-                all(job["type"] in NX_PUBLICATION_JOB_TYPES for job in jobs),
+                all(is_nx_job(job, nx["url"]) for job in jobs),
                 "Both native documents use NX processing",
             )
             after = request("GET", f"/api/v1/revisions/{root_revision}/bom").json()
@@ -340,29 +368,28 @@ def main():
                     "GET", f"/api/v1/item-revisions/{revision_id}/artifacts"
                 ).json()
                 save(revision_id + "-artifacts.json", artifacts)
-                manifests = [
+                outputs = [
                     (relation["artifact"], file)
                     for relation in artifacts
                     for file in relation["artifact"]["files"]
-                    if file["original_filename"] == "siemens_nx.result-manifest.json"
+                    if file["original_filename"] == "siemens_nx.snapshot.json"
                 ]
                 check(
-                    len(manifests) == 1,
-                    "Immutable worker result manifest is published once per native document",
+                    len(outputs) == 1,
+                    "Server publishes one native NX snapshot per document",
                 )
-                artifact, file = manifests[0]
+                artifact, file = outputs[0]
                 check(
                     artifact["classification"] == "DERIVED"
                     and artifact["derived_from_artifact_id"] is not None,
-                    "Result manifest keeps derived-to-authoritative lineage",
+                    "Native snapshot keeps derived-to-authoritative lineage",
                 )
                 data = request("GET", file["download_url"]).content
                 check(
                     len(data) == file["byte_size"]
                     and hashlib.sha256(data).hexdigest() == file["sha256"],
-                    "Authenticated manifest download matches its stored size and SHA-256",
+                    "Authenticated native snapshot download matches its stored size and SHA-256",
                 )
-                save(revision_id + "-result-manifest.json", json.loads(data))
             check(
                 all(
                     hashlib.sha256((fixture / name).read_bytes()).hexdigest() == digest

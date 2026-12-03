@@ -112,7 +112,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                 .Contains("glb", StringComparer.OrdinalIgnoreCase);
             var directGlbEnabled = job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) &&
                 configuration.GetValue("Worker:NativeGlbQualified", false);
-            var useComponentBundle = wantsGlb && job.Request.DocumentKind == "assembly" &&
+            var useComponentBundle = wantsGlb && job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
                 configuration.GetValue("Worker:AssemblyGlbEnabled", false) &&
                 !configuration.GetValue("Worker:NativeProcessingQualified", false);
             var useStepGlbFallback = wantsGlb && (!directGlbEnabled || useComponentBundle);

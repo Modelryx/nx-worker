@@ -5,12 +5,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (!$Dotnet) { $Dotnet = Join-Path $repo '.local\dotnet\dotnet.exe' }
-$adapter = Join-Path $repo 'nx_worker\src\Modelryx.NX.Adapter\bin\Release\net8.0\Modelryx.NX.Adapter.exe'
-$preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+$repo = Split-Path $PSScriptRoot -Parent
+if (!$Dotnet) { $Dotnet = (Get-Command dotnet -CommandType Application).Source }
+$adapter = Join-Path $repo 'src\Modelryx.NX.Adapter\bin\Release\net8.0\Modelryx.NX.Adapter.exe'
+$preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
 $samples = Join-Path $NxDirectory 'UGOPEN\SampleNXOpenApplications\Java\parts'
-$run = Join-Path $repo ('nx_worker\artifacts\component-bundle-' + [guid]::NewGuid().ToString('N'))
+$run = Join-Path $repo ('artifacts\component-bundle-' + [guid]::NewGuid().ToString('N'))
 $workspace = Join-Path $run 'workspace'
 $source = Join-Path $workspace 'source'
 New-Item -ItemType Directory -Path $source -Force | Out-Null

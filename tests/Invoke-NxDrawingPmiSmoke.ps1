@@ -6,16 +6,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$artifacts = [IO.Path]::GetFullPath((Join-Path $repo 'nx_worker\artifacts')) + [IO.Path]::DirectorySeparatorChar
+$repo = Split-Path $PSScriptRoot -Parent
+$artifacts = [IO.Path]::GetFullPath((Join-Path $repo 'artifacts')) + [IO.Path]::DirectorySeparatorChar
 $fixture = [IO.Path]::GetFullPath($FixtureDirectory)
 if (!$fixture.StartsWith($artifacts, [StringComparison]::OrdinalIgnoreCase)) { throw 'Use generated artifact fixtures.' }
 $expected = Get-Content -LiteralPath (Join-Path $fixture 'expected.json') -Raw | ConvertFrom-Json
 if ($expected.provenance -ne 'Generated drawing/PMI qualification geometry; no user CAD inputs') { throw 'Unexpected fixture provenance.' }
-$run = Join-Path $repo ('nx_worker\artifacts\drawing-pmi-' + [guid]::NewGuid().ToString('N'))
+$run = Join-Path $repo ('artifacts\drawing-pmi-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
 Copy-Item -LiteralPath (Join-Path $fixture 'expected.json') -Destination (Join-Path $run 'expected.json')
-$adapter = Join-Path $repo "nx_worker\src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
+$adapter = Join-Path $repo "src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
 if ($RuntimeDirectory) { $adapter = Join-Path ([IO.Path]::GetFullPath($RuntimeDirectory)) 'adapter\Modelryx.NX.Adapter.exe' }
 @{buildConfiguration=$BuildConfiguration;nxDirectory=$NxDirectory;fixtureDirectory=$fixture;
     adapterExecutableSha256=(Get-FileHash -LiteralPath $adapter).Hash;

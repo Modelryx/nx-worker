@@ -104,6 +104,12 @@ public sealed class NxPreprocessingService(INxDependencyAnalyzer analyzer)
         CancellationToken cancellationToken = default)
     {
         var analysis = await analyzer.AnalyzeAsync(rootPath, declaredDependencies, cancellationToken);
+        return CreatePackage(rootPath, outputPath, analysis, maxFiles, maxBytes, cancellationToken);
+    }
+
+    public static PackageBuildResult CreatePackage(string rootPath, string outputPath, NxDependencyAnalysis analysis,
+        int maxFiles, long maxBytes, CancellationToken cancellationToken = default)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         if (analysis is null || string.IsNullOrWhiteSpace(analysis.RootPath) || analysis.Files is null ||
             analysis.References is null || analysis.MissingReferences is null || analysis.Warnings is null ||

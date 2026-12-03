@@ -1,19 +1,20 @@
 param(
     [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
     [string]$BuildConfiguration = 'Enhancement',
-    [switch]$DrawingsOnly
+    [switch]$DrawingsOnly,
+    [string]$Dotnet = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$dotnet = Join-Path $repo '.local\dotnet\dotnet.exe'
-$adapter = Join-Path $repo "nx_worker\src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
-$preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+$repo = Split-Path $PSScriptRoot -Parent
+if (!$Dotnet) { $Dotnet = (Get-Command dotnet -CommandType Application).Source }
+$adapter = Join-Path $repo "src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
+$preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
 $env:MODELRYX_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
 $env:UGII_BASE_DIR = $NxDirectory
 $env:PATH = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
 $env:MODELRYX_NX_NATIVE_ENABLED = 'true'
-$run = Join-Path $repo ('nx_worker\artifacts\enhancement-' + [guid]::NewGuid().ToString('N'))
+$run = Join-Path $repo ('artifacts\enhancement-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
 $checks = New-Object 'System.Collections.Generic.List[string]'
 function Assert($condition, [string]$message) { if (!$condition) { throw "Assertion failed: $message" }; $checks.Add($message) }

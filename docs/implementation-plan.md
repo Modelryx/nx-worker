@@ -378,6 +378,16 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 
 ## Implementation log
 
+### 2026-12-03 - External CAD worker alignment
+
+- Added per-document publication capabilities and aligned qualification checks with the server's
+  generic external worker registration and job type.
+- Added Local CAD Agent registration and a two-argument NX preprocessor entry point. The packaging
+  workflow verifies the discovered references in a fresh NX process before acceptance.
+- Verified server capability validation and the worker SDK conformance probe with a test adapter.
+  Verified Local CAD Agent registration in a temporary installation. Licensed NX preprocessing,
+  optional exports and live publication still require host verification.
+
 ### 2026-12-03 - NX worker naming cleanup
 
 - Standardized Modelryx environment variables and fixture names across the launcher, API,

@@ -43,6 +43,7 @@ function Get-DotEnvValue([string]$Path, [string]$Name) {
 
 if ([string]::IsNullOrWhiteSpace($EnvironmentFile)) { $EnvironmentFile = Join-Path $repo '.env' }
 else { $EnvironmentFile = [IO.Path]::GetFullPath($EnvironmentFile) }
+if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:Worker__ApiKey }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:MODELRYX_INTERNAL_WORKER_KEY }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
     $ApiKey = Get-DotEnvValue $EnvironmentFile 'MODELRYX_INTERNAL_WORKER_KEY'
@@ -67,7 +68,7 @@ foreach ($path in @(
     if (-not (Test-Path -LiteralPath $path)) { throw "Required NX worker file is missing: $path" }
 }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    throw 'ApiKey is required. Set MODELRYX_INTERNAL_WORKER_KEY or pass -ApiKey.'
+    throw 'ApiKey is required. Set Worker__ApiKey, MODELRYX_INTERNAL_WORKER_KEY, or pass -ApiKey.'
 }
 if ($ListenUrl -notmatch '^https?://') { throw 'ListenUrl must begin with http:// or https://.' }
 if ($EnableDevelopmentAssemblyGlb -and !$EnableDevelopmentNativeProcessing) {

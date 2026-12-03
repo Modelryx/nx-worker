@@ -1,5 +1,6 @@
 """Verify temporary target restoration without contacting a server or creating managed data."""
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -7,11 +8,14 @@ from pathlib import Path
 import httpx
 import pytest
 import verify_server_drawing_publication as qualification
+from verify_server_publication import EXTERNAL_WORKERS
 
 
-@pytest.mark.parametrize("restore_failure", [False, True])
+@pytest.mark.parametrize(
+    "case", ["restored", "restore_failure", "concurrent_nx_change"]
+)
 def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
-    monkeypatch, capsys, tmp_path, restore_failure
+    monkeypatch, capsys, tmp_path, case
 ):
     monkeypatch.setattr(
         qualification,
@@ -29,12 +33,20 @@ def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
             }
         )
     )
-    original = {
-        "autocad_url": "http://autocad.test",
-        "inventor_url": "http://inventor.test",
-        "nx_url": "http://nx.test",
-    }
-    current = dict(original)
+    original = [
+        {
+            "id": name,
+            "url": f"http://{name}.test",
+            "enabled": True,
+            "capabilities": {"cadSystem": cad_system, "sourceExtensions": [extension]},
+        }
+        for name, cad_system, extension in (
+            ("autocad", "autocad", ".dwg"),
+            ("inventor", "inventor", ".ipt"),
+            ("nx", "siemens_nx", ".prt"),
+        )
+    ]
+    current = copy.deepcopy(original)
     writes = []
     unexpected = []
 
@@ -48,31 +60,25 @@ def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
             return httpx.Response(200, json={"access_token": "unit-test-token"})
         if path == "/api/v1/processing-jobs":
             return httpx.Response(200, json=[])
-        if path == "/api/v1/admin/cad-workers/status":
-            return httpx.Response(
-                200,
-                json={
-                    key: {
-                        "configuration_source": "ADMIN_OVERRIDE",
-                        "availability": "ONLINE",
-                        "processing_readiness": "NOT_READY",
-                        "capabilities": {},
-                    }
-                    for key in ("autocad", "inventor", "nx")
-                },
-            )
-        if path == "/api/v1/admin/cad-workers":
-            if request.method == "PUT":
-                payload = json.loads(request.content)
-                writes.append(payload)
-                if len(writes) == 2 and restore_failure:
-                    return httpx.Response(
-                        503, json={"detail": "simulated restore failure"}
-                    )
-                current.update(payload)
-                if len(writes) == 1:
-                    current["autocad_url"] = "http://concurrent-autocad.test"
+        if path == f"{EXTERNAL_WORKERS}/status":
+            if not writes:
+                return httpx.Response(
+                    200, json=[{"id": "nx", "availability": "ONLINE"}]
+                )
+            if case == "concurrent_nx_change":
+                current[2]["url"] = "http://concurrent-nx.test"
+            return httpx.Response(200, json=[{"id": "nx", "availability": "OFFLINE"}])
+        if path == EXTERNAL_WORKERS and request.method == "GET":
             return httpx.Response(200, json=current)
+        if path == f"{EXTERNAL_WORKERS}/nx" and request.method == "PUT":
+            payload = json.loads(request.content)
+            writes.append(payload)
+            if len(writes) == 2 and case == "restore_failure":
+                return httpx.Response(503, json={"detail": "simulated restore failure"})
+            current[2].update(payload)
+            if len(writes) == 1:
+                current[0]["url"] = "http://concurrent-autocad.test"
+            return httpx.Response(200, json=current[2])
         unexpected.append(path)
         return httpx.Response(500, json={"detail": "Unexpected mutation or request"})
 
@@ -97,18 +103,22 @@ def test_failed_preflight_restores_only_its_target_and_keeps_failure_evidence(
             "http://temporary-nx.test",
         ],
     )
-    with pytest.raises(RuntimeError if restore_failure else AssertionError):
+    with pytest.raises(AssertionError if case == "restored" else RuntimeError):
         qualification.main()
     output = capsys.readouterr().out
     evidence = Path(output.split("Evidence: ")[-1].strip())
     report = json.loads((evidence / "checks.json").read_text())
     assert not report["passed"] and report["items"] == [] and unexpected == []
-    assert len(writes) == 2
-    assert writes[-1]["nx_url"] == original["nx_url"]
-    assert writes[-1]["autocad_url"] == "http://concurrent-autocad.test"
-    assert current["inventor_url"] == original["inventor_url"]
-    if restore_failure:
-        assert "restorationError" in report and "HTTP 503" in report["restorationError"]
+    assert writes[0] == {"url": "http://temporary-nx.test", "enabled": True}
+    assert current[0]["url"] == "http://concurrent-autocad.test"
+    assert current[1] == original[1]
+    if case == "concurrent_nx_change":
+        assert len(writes) == 1 and current[2]["url"] == "http://concurrent-nx.test"
+        assert report["configurationChangedByAnotherOperator"]
     else:
-        assert current["nx_url"] == original["nx_url"]
-        assert report["restoredNxWorkerUrl"] == original["nx_url"]
+        assert writes[1:] == [{"url": original[2]["url"], "enabled": True}]
+        if case == "restore_failure":
+            assert "HTTP 503" in report["restorationError"]
+        else:
+            assert current[2] == original[2]
+            assert report["restoredNxWorkerUrl"] == original[2]["url"]

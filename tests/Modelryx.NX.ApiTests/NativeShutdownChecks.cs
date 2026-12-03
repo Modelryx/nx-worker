@@ -11,13 +11,15 @@ internal static class NativeShutdownChecks
     public static async Task RunAsync(string repositoryDirectory, string nxDirectory)
     {
         var repo = Path.GetFullPath(repositoryDirectory);
+        var workerRoot = Directory.Exists(Path.Combine(repo, "src", "Modelryx.NX.Adapter"))
+            ? repo : Path.Combine(repo, "nx_worker");
         var nx = Path.GetFullPath(nxDirectory);
         var build = typeof(NativeShutdownChecks).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyConfigurationAttribute), false)
             .Cast<System.Reflection.AssemblyConfigurationAttribute>().Single().Configuration;
-        var adapter = Path.GetFullPath(Path.Combine(repo, $"nx_worker/src/Modelryx.NX.Adapter/bin/{build}/net8.0/Modelryx.NX.Adapter.exe"));
+        var adapter = Path.GetFullPath(Path.Combine(workerRoot, $"src/Modelryx.NX.Adapter/bin/{build}/net8.0/Modelryx.NX.Adapter.exe"));
         var source = Path.Combine(nx, "UGOPEN/SampleNXOpenApplications/Java/Selection_UIStyler/Block.prt");
         Assert(File.Exists(adapter) && File.Exists(source), "Release adapter and Siemens sample exist");
-        var run = Path.Combine(repo, "nx_worker/artifacts/native-shutdown-" + Guid.NewGuid().ToString("N"));
+        var run = Path.Combine(workerRoot, "artifacts/native-shutdown-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(run);
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
         var bytes = await File.ReadAllBytesAsync(source);

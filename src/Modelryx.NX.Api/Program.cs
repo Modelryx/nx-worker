@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Net.Http.Headers;
 using Modelryx.NX.Api;
 using Modelryx.NX.Core;
 
@@ -34,7 +35,13 @@ bool DevelopmentCapabilitiesAvailable() => NativeCapabilities.DevelopmentAvailab
     AdapterAvailable(), ProcessingEnabled(), AllowUnqualifiedAdapter(), NativeQualified());
 bool AcceptingJobs() => AdapterAvailable() && ProcessingEnabled() &&
     (NativeQualified() || AllowUnqualifiedAdapter());
-(string Code, string Detail) ReadinessFailure() => !AdapterAvailable()
+string? WorkerKey() => new[]
+{
+    builder.Configuration["Worker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY")
+}.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+(string Code, string Detail) ReadinessFailure() => WorkerKey() is null
+    ? ("WORKER_KEY_NOT_CONFIGURED", "Configure the shared Modelryx worker key.")
+    : !AdapterAvailable()
     ? ("NX_ADAPTER_NOT_CONFIGURED", "NXOpen adapter is not configured.")
     : !ProcessingEnabled()
         ? ("NX_PROCESSING_DISABLED", "NX job processing is disabled.")
@@ -43,9 +50,8 @@ bool AcceptingJobs() => AdapterAvailable() && ProcessingEnabled() &&
 app.Use(async (context, next) =>
 {
     if (context.Request.Path == "/health" || context.Request.Path == "/ready") { await next(); return; }
-    var configured = new[] { builder.Configuration["Worker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY") }
-        .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-    if (string.IsNullOrWhiteSpace(configured) || !SecureEquals(configured, context.Request.Headers["X-Modelryx-Worker-Key"].FirstOrDefault()))
+    var configured = WorkerKey();
+    if (configured is null || !SecureEquals(configured, context.Request.Headers["X-Modelryx-Worker-Key"].FirstOrDefault()))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
         await context.Response.WriteAsJsonAsync(new { error = "A valid worker key is required." });
@@ -57,50 +63,61 @@ app.Use(async (context, next) =>
 app.MapGet("/health", () => Results.Ok(new { status = "ok", cadSystem = "siemens_nx" }));
 app.MapGet("/ready", () =>
 {
-    if (CapabilitiesAvailable()) return Results.Ok(new { status = "ready" });
+    if (CapabilitiesAvailable() && WorkerKey() is not null) return Results.Ok(new { status = "ready" });
     var failure = ReadinessFailure();
     return Results.Json(
         new { status = "not_ready", reasonCode = failure.Code, reason = failure.Detail },
         statusCode: 503
     );
 });
-app.MapGet("/api/v1/capabilities", () => Results.Ok(new
+app.MapGet("/api/v1/capabilities", () =>
 {
-    cadSystem = "siemens_nx",
-    workerName = "Siemens NX",
-    workerVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
-    contractVersion = "1.0",
-    adapterVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
-    contractVersions = new[] { "1.0" },
-    documentKinds = NativeCapabilities.DocumentKinds(CapabilitiesAvailable()),
-    sourceExtensions = new[] { ".prt" },
-    outputRoles = NativeCapabilities.OutputRoles(CapabilitiesAvailable()),
-    dependencyAnalysis = false,
-    capabilities = NativeCapabilities.Features(CapabilitiesAvailable()),
-    maxConcurrentJobs = 1,
-    license = new { status = "UNVERIFIED", detail = "No licensed NXOpen extraction has completed on this host.", lastVerifiedAt = (DateTimeOffset?)null },
-    nativeAdapterAvailable = AdapterAvailable(),
-    jobProcessingAvailable = ProcessingEnabled(),
-    nativeProcessingQualified = NativeQualified(),
-    development = new
+    var qualified = CapabilitiesAvailable();
+    var preferred = NativeCapabilities.PreferredOutputs(qualified,
+        builder.Configuration.GetValue("Worker:AssemblyProcessingQualified", false),
+        builder.Configuration.GetValue("Worker:DrawingProcessingQualified", false) &&
+            builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false),
+        builder.Configuration.GetValue("Worker:NativeGlbQualified", false),
+        builder.Configuration.GetValue("Worker:DrawingPdfEnabled", false));
+    return Results.Ok(new
     {
-        enabled = DevelopmentCapabilitiesAvailable(),
-        documentKinds = NativeCapabilities.DevelopmentDocumentKinds(DevelopmentCapabilitiesAvailable(),
-            builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false)),
-        capabilities = NativeCapabilities.DevelopmentFeatures(DevelopmentCapabilitiesAvailable(),
-            builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false)),
-        detail = DevelopmentCapabilitiesAvailable()
-            ? "Development-only NX2506 extraction; /ready remains unavailable and production routing is disabled."
-            : "Development-only capabilities require an enabled adapter, job processor, and AllowUnqualifiedAdapter with production qualification disabled."
-    },
-    nativeGlb = new
-    {
-        status = builder.Configuration.GetValue("Worker:NativeGlbQualified", false) ? "QUALIFIED" : "UNVERIFIED",
-        detail = builder.Configuration.GetValue("Worker:NativeGlbQualified", false)
-            ? "Qualified NX Extended Reality GLB export is enabled for parts; STEP conversion remains the fallback."
-            : "Direct GLB is unqualified or unavailable; requested previews use STEP conversion when configured."
-    }
-}));
+        cadSystem = "siemens_nx",
+        workerName = "Siemens NX",
+        workerVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
+        contractVersion = "1.0",
+        adapterVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
+        contractVersions = new[] { "1.0" },
+        documentKinds = preferred.Keys.ToArray(),
+        sourceExtensions = new[] { ".prt" },
+        outputRoles = NativeCapabilities.OutputRoles(qualified, preferred.Values.SelectMany(roles => roles).Distinct()),
+        processingProfile = new { preferredOutputs = preferred },
+        dependencyAnalysis = false,
+        capabilities = NativeCapabilities.Features(CapabilitiesAvailable()),
+        maxConcurrentJobs = 1,
+        license = new { status = "UNVERIFIED", detail = "No licensed NXOpen extraction has completed on this host.", lastVerifiedAt = (DateTimeOffset?)null },
+        nativeAdapterAvailable = AdapterAvailable(),
+        jobProcessingAvailable = ProcessingEnabled(),
+        nativeProcessingQualified = NativeQualified(),
+        development = new
+        {
+            enabled = DevelopmentCapabilitiesAvailable(),
+            documentKinds = NativeCapabilities.DevelopmentDocumentKinds(DevelopmentCapabilitiesAvailable(),
+                builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false)),
+            capabilities = NativeCapabilities.DevelopmentFeatures(DevelopmentCapabilitiesAvailable(),
+                builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false)),
+            detail = DevelopmentCapabilitiesAvailable()
+                ? "Development-only NX2506 extraction; /ready remains unavailable and production routing is disabled."
+                : "Development-only capabilities require an enabled adapter, job processor, and AllowUnqualifiedAdapter with production qualification disabled."
+        },
+        nativeGlb = new
+        {
+            status = builder.Configuration.GetValue("Worker:NativeGlbQualified", false) ? "QUALIFIED" : "UNVERIFIED",
+            detail = builder.Configuration.GetValue("Worker:NativeGlbQualified", false)
+                ? "Qualified NX Extended Reality GLB export is enabled for parts; STEP conversion remains the fallback."
+                : "Direct GLB is unqualified or unavailable; requested previews use STEP conversion when configured."
+        }
+    });
+});
 app.MapGet("/api/v1/jobs", (JobStore jobs) => Results.Ok(jobs.List()));
 app.MapGet("/metrics", (JobStore jobs, WorkerMetrics metrics) => Results.Text(metrics.Render(jobs), "text/plain; version=0.0.4"));
 app.MapGet("/api/v1/jobs/{id:guid}", (Guid id, JobStore jobs) => jobs.Get(id) is { } job ? Results.Ok(job) : Results.NotFound());
@@ -145,7 +162,9 @@ app.MapPost("/api/v1/jobs", async (HttpRequest http, JobStore jobs, WorkerMetric
     try
     {
         await using var stream = source.OpenReadStream();
-        var (job, created) = await jobs.CreateAsync(request!, stream, token, string.Equals(source.ContentType, "application/zip", StringComparison.OrdinalIgnoreCase));
+        var isPackage = MediaTypeHeaderValue.TryParse(source.ContentType, out var contentType) &&
+            string.Equals(contentType.MediaType.Value, "application/zip", StringComparison.OrdinalIgnoreCase);
+        var (job, created) = await jobs.CreateAsync(request!, stream, token, isPackage);
         if (job.State == JobState.Queued)
             await app.Services.GetRequiredService<JobQueue>().EnqueueAsync(job.Id, app.Lifetime.ApplicationStopping);
         metrics.Submitted(!created);

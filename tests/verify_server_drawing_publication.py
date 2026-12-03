@@ -1,4 +1,4 @@
-"""Verify NX drawing publication on deployments with the dedicated NX worker settings API."""
+"""Verify managed NX drawing publication through a registered external CAD worker."""
 
 import argparse
 import hashlib
@@ -12,7 +12,13 @@ from urllib.parse import urlsplit
 
 import httpx
 from pypdf import PdfReader
-from verify_server_publication import NX_JOB_TYPES, NX_PUBLICATION_JOB_TYPES
+from verify_server_publication import (
+    EXTERNAL_JOB_TYPE,
+    EXTERNAL_WORKERS,
+    is_nx_job,
+    nx_registration,
+    nx_status,
+)
 
 
 def main():
@@ -22,7 +28,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument(
         "--temporary-worker-url",
-        help="Operator-approved temporary server-wide NX target; restored after qualification",
+        help="Temporarily replace the enabled NX registration URL during qualification",
     )
     args = parser.parse_args()
     worker_root = Path(__file__).resolve().parents[1]
@@ -32,7 +38,9 @@ def main():
     artifacts = worker_root / "artifacts"
     fixture = args.fixture_directory.resolve()
     if artifacts.resolve() not in fixture.parents:
-        raise ValueError("Use generated drawing fixtures under the worker's artifacts directory")
+        raise ValueError(
+            "Use generated drawing fixtures under the worker's artifacts directory"
+        )
     expected = json.loads((fixture / "expected.json").read_text())
     if (
         expected["provenance"]
@@ -83,8 +91,7 @@ def main():
                 )
             return response
 
-        original_workers = None
-        temporary_active = False
+        temporary_worker = None
         try:
             login = request(
                 "POST",
@@ -102,6 +109,8 @@ def main():
             ).json()
             client.headers["Authorization"] = "Bearer " + login["access_token"]
             del login
+            original_worker = nx_registration(request)
+            worker_path = f"{EXTERNAL_WORKERS}/{original_worker['id']}"
             if args.temporary_worker_url:
                 target = urlsplit(args.temporary_worker_url)
                 if (
@@ -118,39 +127,34 @@ def main():
                 ).json()
                 check(
                     len(ongoing) < 200
-                    and not any(job["type"] in NX_JOB_TYPES for job in ongoing),
-                    "No existing NX jobs are queued/running before temporary qualification",
+                    and not any(job["type"] == EXTERNAL_JOB_TYPE for job in ongoing),
+                    "No external CAD jobs are queued or running before changing the NX registration",
                 )
-                statuses = request("GET", "/api/v1/admin/cad-workers/status").json()
-                if any(
-                    value["configuration_source"] != "ADMIN_OVERRIDE"
-                    for value in statuses.values()
-                ):
-                    raise RuntimeError(
-                        "Temporary qualification requires existing admin overrides so restoration preserves configuration precedence"
-                    )
-                original_workers = request("GET", "/api/v1/admin/cad-workers").json()
-                report["originalWorkerSettings"] = original_workers
+                check(
+                    nx_status(request, original_worker["id"]).get("availability")
+                    == "ONLINE",
+                    "Original NX worker is reachable for registration restoration",
+                )
+                report["originalWorkerSettings"] = original_worker
                 save("checks.json", report)
-                request(
+                temporary_worker = request(
                     "PUT",
-                    "/api/v1/admin/cad-workers",
-                    json={**original_workers, "nx_url": args.temporary_worker_url},
-                )
-                temporary_active = True
-            nx = request("GET", "/api/v1/admin/cad-workers/status").json()["nx"]
+                    worker_path,
+                    json={"url": args.temporary_worker_url, "enabled": True},
+                ).json()
+            nx = nx_status(request, original_worker["id"])
             save("worker-status.json", nx)
             capabilities = nx.get("capabilities", {})
-            development = capabilities.get("development", {})
-            qualified = nx[
-                "processing_readiness"
-            ] == "READY" and "drawing" in capabilities.get("documentKinds", [])
-            enabled = development.get(
-                "enabled"
-            ) is True and "drawing" in development.get("documentKinds", [])
+            profile = capabilities.get("processingProfile")
+            prefers_pdf = profile is None or "drawing-pdf" in profile[
+                "preferredOutputs"
+            ].get("drawing", [])
             check(
-                nx["availability"] == "ONLINE" and (qualified or enabled),
-                "Configured NX worker advertises drawing support before any Item is created",
+                nx.get("availability") == "ONLINE"
+                and "drawing" in capabilities.get("documentKinds", [])
+                and "drawing-pdf" in capabilities.get("outputRoles", [])
+                and prefers_pdf,
+                "Registered NX worker is ready for drawing metadata and PDF publication",
             )
             for document in expected["documents"]:
                 filename = document["filename"]
@@ -273,7 +277,7 @@ def main():
                         )
                     time.sleep(2)
                 check(
-                    all(job["type"] in NX_PUBLICATION_JOB_TYPES for job in jobs),
+                    all(is_nx_job(job, nx["url"]) for job in jobs),
                     "Native drawing uses NX processing",
                 )
                 metadata = request(
@@ -373,7 +377,7 @@ def main():
                     for file in relation["artifact"]["files"]
                     if relation["artifact"]["classification"] == "DERIVED"
                 }
-                for role in ("drawing.pdf", "siemens_nx.result-manifest.json"):
+                for role in ("drawing.pdf", "siemens_nx.snapshot.json"):
                     check(role in derived, "Platform publishes derived " + role)
                     artifact, file = derived[role]
                     check(
@@ -408,15 +412,10 @@ def main():
                                     and linked["initial"] not in text.split(),
                                     "Published PDF contains the updated attribute-driven revision",
                                 )
-                    else:
-                        manifest = json.loads(content)
-                        check(
-                            "drawing-pdf"
-                            in {output["role"] for output in manifest["outputs"]}
-                            and "glb"
-                            not in {output["role"] for output in manifest["outputs"]},
-                            "Drawing publication requests PDF without unrelated GLB conversion",
-                        )
+                check(
+                    "model.glb" not in derived,
+                    "Drawing publication omits unrelated GLB output",
+                )
                 check(
                     hashlib.sha256((fixture / filename).read_bytes()).hexdigest()
                     == digest,
@@ -429,23 +428,33 @@ def main():
             raise
         finally:
             try:
-                if temporary_active:
-                    current = request("GET", "/api/v1/admin/cad-workers").json()
-                    if current["nx_url"] == args.temporary_worker_url:
+                if temporary_worker is not None:
+                    current = next(
+                        (
+                            worker
+                            for worker in request("GET", EXTERNAL_WORKERS).json()
+                            if worker["id"] == original_worker["id"]
+                        ),
+                        None,
+                    )
+                    if current == temporary_worker:
                         restored = request(
                             "PUT",
-                            "/api/v1/admin/cad-workers",
-                            json={**current, "nx_url": original_workers["nx_url"]},
+                            worker_path,
+                            json={"url": original_worker["url"], "enabled": True},
                         ).json()
-                        report["restoredNxWorkerUrl"] = restored["nx_url"]
-                        if restored["nx_url"] != original_workers["nx_url"]:
+                        report["restoredNxWorkerUrl"] = restored["url"]
+                        if (
+                            restored["url"] != original_worker["url"]
+                            or not restored["enabled"]
+                        ):
                             raise RuntimeError(
-                                "NX worker configuration restoration did not match its original URL"
+                                "NX worker registration restoration did not match its original target"
                             )
-                    elif current["nx_url"] != original_workers["nx_url"]:
+                    elif current != original_worker:
                         report["configurationChangedByAnotherOperator"] = True
                         raise RuntimeError(
-                            "Another operator changed the NX target; their setting was preserved"
+                            "Another operator changed the NX registration; their settings were preserved"
                         )
             except Exception as error:
                 report["passed"] = False

@@ -74,10 +74,10 @@ if ($AssemblyGlbOnly) {
         } finally { $response.Dispose() }
     } finally { $converterClient.Dispose() }
 }
-$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (!$Dotnet) { $Dotnet = Join-Path $repo '.local\dotnet\dotnet.exe' }
-$api = Join-Path $repo "nx_worker\src\Modelryx.NX.Api\bin\$BuildConfiguration\net8.0\Modelryx.NX.Api.dll"
-$adapter = Join-Path $repo "nx_worker\src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
+$repo = Split-Path $PSScriptRoot -Parent
+if (!$Dotnet) { $Dotnet = (Get-Command dotnet -CommandType Application).Source }
+$api = Join-Path $repo "src\Modelryx.NX.Api\bin\$BuildConfiguration\net8.0\Modelryx.NX.Api.dll"
+$adapter = Join-Path $repo "src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
 $sample = Join-Path $NxDirectory 'UGOPEN\SampleNXOpenApplications\Java\Selection_UIStyler\Block.prt'
 $env:MODELRYX_NXOPEN_DIR = Join-Path $NxDirectory 'NXBIN\managed_core'
 $env:UGII_BASE_DIR = $NxDirectory
@@ -85,7 +85,7 @@ $env:PATH = (Join-Path $NxDirectory 'NXBIN') + ';' + $env:PATH
 foreach ($path in @($Dotnet, $api, $adapter, $sample)) {
     if (!(Test-Path -LiteralPath $path)) { throw "Required file missing: $path" }
 }
-$run = Join-Path $repo ('nx_worker\artifacts\native-api-' + [guid]::NewGuid().ToString('N'))
+$run = Join-Path $repo ('artifacts\native-api-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
 $source = Join-Path $run 'block.prt'
 Copy-Item -LiteralPath $sample -Destination $source
@@ -234,7 +234,7 @@ try {
         Assert (@($capabilities.development.documentKinds) -contains 'drawing' -and
             @($capabilities.development.capabilities) -contains 'drawing-metadata-v1') 'drawing capability requires explicit development enablement'
         $fixture = [IO.Path]::GetFullPath($DrawingPmiFixtureDirectory)
-        $artifactRoot = [IO.Path]::GetFullPath((Join-Path $repo 'nx_worker\artifacts')) + [IO.Path]::DirectorySeparatorChar
+        $artifactRoot = [IO.Path]::GetFullPath((Join-Path $repo 'artifacts')) + [IO.Path]::DirectorySeparatorChar
         Assert ($fixture.StartsWith($artifactRoot, [StringComparison]::OrdinalIgnoreCase)) 'drawing test sources must be generated artifact fixtures'
         $expected = Get-Content -LiteralPath (Join-Path $fixture 'expected.json') -Raw | ConvertFrom-Json
         Assert ($expected.provenance -eq 'Generated drawing/PMI qualification geometry; no user CAD inputs') 'synthetic drawing fixture provenance'
@@ -344,7 +344,7 @@ try {
         foreach ($name in @('toycar_assy.prt','toycar_axle_assy.prt','toycar_axle.prt','toycar_body.prt','toycar_wheel.prt')) {
             $sourceHashes[$name] = (Get-Sha256 (Join-Path $samples $name)).Hash
         }
-        $preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+        $preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
         $assemblyZip = Join-Path $run 'toycar-assembly.zip'
         $packageText = (& $Dotnet $preprocessor (Join-Path $samples 'toycar_assy.prt') $assemblyZip --discover-references) -join "`n"
         Assert ($LASTEXITCODE -eq 0) 'native assembly package discovery succeeded'
@@ -397,7 +397,7 @@ try {
     } elseif ($AssemblyOnly) {
         $assembly = Join-Path $NxDirectory 'UGOPEN\SampleNXOpenApplications\Java\parts\toycar_assy.prt'
         $assemblyHash = (Get-Sha256 $assembly).Hash
-        $preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+        $preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
         $assemblyZip = Join-Path $run 'toycar-assembly.zip'
         & $Dotnet $preprocessor $assembly $assemblyZip --discover-references | Set-Content (Join-Path $run 'assembly-package-build.json')
         Assert ($LASTEXITCODE -eq 0) 'NXOpen discovery builds the assembly package'
@@ -495,8 +495,8 @@ try {
         Assert ((Get-Sha256 $assembly).Hash -eq $assemblyHash) 'installed assembly source unchanged'
         $checks.Add('NXOpen discovery and API assembly extraction preserve loaded nested occurrences and normalized component reference evidence')
     } elseif ($EdgeExportsOnly) {
-        $sheet = Join-Path $repo 'nx_worker\artifacts\edge-fixtures\sheet-part.prt'
-        $empty = Join-Path $repo 'nx_worker\artifacts\edge-fixtures\empty-part.prt'
+        $sheet = Join-Path $repo 'artifacts\edge-fixtures\sheet-part.prt'
+        $empty = Join-Path $repo 'artifacts\edge-fixtures\empty-part.prt'
         $sheetHash = (Get-FileHash $sheet).Hash
         $emptyHash = (Get-FileHash $empty).Hash
         $id = Submit $sheet @('native-snapshot','step') @() '' 'sheet-part.prt'
@@ -560,7 +560,7 @@ try {
         }
     } elseif ($EdgeCasesOnly) {
         foreach ($fixture in @('empty-part.prt', 'sheet-part.prt')) {
-            $fixturePath = Join-Path $repo ('nx_worker\artifacts\edge-fixtures\' + $fixture)
+            $fixturePath = Join-Path $repo ('artifacts\edge-fixtures\' + $fixture)
             $fixtureHash = (Get-FileHash -LiteralPath $fixturePath).Hash
             $id = Submit $fixturePath @('native-snapshot','part-metadata') @() '' $fixture
             $job = WaitJob $id @('Partial')
@@ -588,7 +588,7 @@ try {
         }
     } elseif ($MultiBodyOnly) {
         foreach ($fixture in @('multibody-metric.prt', 'multibody-inch.prt')) {
-            $fixturePath = Join-Path $repo ('nx_worker\artifacts\multibody-fixtures\' + $fixture)
+            $fixturePath = Join-Path $repo ('artifacts\multibody-fixtures\' + $fixture)
             $fixtureHash = (Get-FileHash -LiteralPath $fixturePath).Hash
             $id = Submit $fixturePath @('native-snapshot','part-metadata') @() '' $fixture
             $null = WaitJob $id @('Partial','ReadyToPublish')
@@ -622,7 +622,7 @@ try {
         }
     } elseif ($RoundTripOnly) {
         foreach ($fixture in @('inch-block.prt', 'metric-block.prt')) {
-            $fixturePath = Join-Path $repo ('nx_worker\artifacts\unit-fixtures\' + $fixture)
+            $fixturePath = Join-Path $repo ('artifacts\unit-fixtures\' + $fixture)
             $fixtureHash = (Get-FileHash -LiteralPath $fixturePath).Hash
             $id = Submit $fixturePath @('native-snapshot','step') @() '' $fixture
             $job = WaitJob $id @('Partial','ReadyToPublish')
@@ -640,7 +640,7 @@ try {
                 $env:MODELRYX_NX_TEST_STEP_INPUT = $step
                 $env:MODELRYX_NX_TEST_STEP_OUTPUT = $importedPath
                 $env:UGII_BASE_DIR = $NxDirectory
-                $journal = Join-Path $repo 'nx_worker\tests\import_native_test_step.py'
+                $journal = Join-Path $repo 'tests\import_native_test_step.py'
                 $runner = Start-Process -FilePath (Join-Path $NxDirectory 'NXBIN\run_journal.exe') -ArgumentList ('"' + $journal + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $run ($fixture + '.import.log')) -RedirectStandardError (Join-Path $run ($fixture + '.import.err'))
                 # Keep the handle before exit; Windows PowerShell's Start-Process otherwise
                 # may leave ExitCode unset even after a successful WaitForExit.
@@ -754,7 +754,7 @@ try {
         $checks.Add('Repeated restart preserves unconfirmed workspace beyond retention while ordinary expired job is cleaned')
         $checks.Add('No duplicate native adapter; retained-termination metric is accurate')
     } elseif ($StepRepeats -gt 0) {
-        $preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+        $preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
         $package = Join-Path $run 'block.zip'
         & $Dotnet $preprocessor $source $package | Set-Content (Join-Path $run 'package-build.json')
         Assert ($LASTEXITCODE -eq 0) 'repetition package built'
@@ -783,7 +783,7 @@ try {
     } elseif ($UnitsOnly) {
         $measurements = @()
         foreach ($fixture in @('inch-block.prt', 'metric-block.prt')) {
-            $fixturePath = Join-Path $repo ('nx_worker\artifacts\unit-fixtures\' + $fixture)
+            $fixturePath = Join-Path $repo ('artifacts\unit-fixtures\' + $fixture)
             $fixtureHash = (Get-FileHash -LiteralPath $fixturePath).Hash
             $id = Submit $fixturePath @('native-snapshot','part-metadata') @() '' $fixture
             $job = WaitJob $id @('Partial','ReadyToPublish')
@@ -821,7 +821,7 @@ try {
     } else {
         $upload = $source
         if ($Extended) {
-            $preprocessor = Join-Path $repo 'nx_worker\src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
+            $preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
             Assert (Test-Path $preprocessor) 'Release Preprocessor build exists'
             $upload = Join-Path $run 'block.zip'
             & $Dotnet $preprocessor $source $upload | Set-Content (Join-Path $run 'package-build.json')
