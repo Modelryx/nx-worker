@@ -36,7 +36,7 @@ public sealed record NxAdapterPaths(string Workspace, string Root, string Snapsh
 public static class AdapterRequestValidator
 {
     private static readonly HashSet<string> OutputRoles = new(StringComparer.OrdinalIgnoreCase)
-        { "native-snapshot", "step", "parasolid", "glb", "drawing-pdf", "component-bundle" };
+        { "native-snapshot", "step", "parasolid", "glb", "drawing-pdf", "component-bundle", "drawing-representations", "presentation-representations" };
 
     public static NxAdapterPaths Validate(NxAdapterRequest request)
     {

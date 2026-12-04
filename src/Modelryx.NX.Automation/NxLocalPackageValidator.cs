@@ -19,8 +19,8 @@ public static class NxLocalPackageValidator
         if (!Path.GetFullPath(analysis.RootPath).Equals(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase) ||
             !analysis.DiscoveryComplete || analysis.MissingReferences.Count != 0)
             throw new InvalidDataException("The packaged NX document did not reopen with complete native dependencies.");
-        if (analysis.DocumentType is not ("PART" or "ASSEMBLY"))
-            throw new NotSupportedException("Local NX preprocessing currently supports modeling parts and assemblies; drawing references are not qualified.");
+        if (analysis.DocumentType is not ("PART" or "ASSEMBLY" or "DRAWING"))
+            throw new NotSupportedException("Local NX preprocessing supports parts, assemblies and drawings.");
         var prefix = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var actual = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in analysis.Files)

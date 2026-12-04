@@ -12,7 +12,8 @@ public sealed class JobStore(IConfiguration configuration)
         ["native-snapshot"] = "application/json", ["part-metadata"] = "application/json",
         ["model-preview"] = "application/json", ["step"] = "model/step",
         ["parasolid"] = "application/x-parasolid", ["glb"] = "model/gltf-binary",
-        ["drawing-pdf"] = "application/pdf"
+        ["drawing-pdf"] = "application/pdf", ["drawing-representations"] = "application/zip",
+        ["presentation-representations"] = "application/zip"
     };
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private readonly ConcurrentDictionary<Guid, JobRecord> _jobs = new();

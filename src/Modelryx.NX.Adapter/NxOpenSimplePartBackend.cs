@@ -38,7 +38,8 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             var warnings = new List<string>();
             for (var index = 0; index < loadStatus.NumberUnloadedParts; index++)
                 warnings.Add($"NX could not load '{loadStatus.GetPartName(index)}': {loadStatus.GetStatusDescription(index)}");
-            warnings.Add("Native extraction is development-qualified only; production readiness remains disabled.");
+            if (!string.Equals(Environment.GetEnvironmentVariable("MODELRYX_NX_PRODUCTION_QUALIFIED"), "true", StringComparison.OrdinalIgnoreCase))
+                warnings.Add("Native extraction is development-qualified only; production readiness remains disabled.");
             var nxVersion = NxEvidenceCapture.Optional<string?>("NX release", () => session.ReleaseNumber,
                 configuredProbe.NxVersion, warnings);
             var nxOpenVersion = NxEvidenceCapture.Optional<string?>("NXOpen assembly version",
@@ -267,6 +268,13 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 ReferenceOnly: NxPropertyResolver.Boolean(typedAttributes, "reference_only", "referenceonly"),
                 Substitute: NxPropertyResolver.Boolean(typedAttributes, "substitute", "is_substitute"),
                 TypedAttributes: typedAttributes,
+                Bom: NxEvidenceCapture.Optional<NxBomEvidence?>($"BOM for occurrence '{child.Name}'",
+                    () => CaptureBom(child, typedAttributes), null, warnings),
+                Color: NxEvidenceCapture.Optional<double[]?>($"color for occurrence '{child.Name}'", () =>
+                {
+                    var rgb = child.OwningPart.Colors.Find(child.Color).GetRgb();
+                    return [rgb.R, rgb.G, rgb.B, 1];
+                }, null, warnings),
                 Physical: prototypeEvidence?.Physical,
                 DocumentKind: loaded && prototype is Part prototypePart && prototypePart.ComponentAssembly.RootComponent is not null
                     ? "subassembly" : "part",
@@ -299,7 +307,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             if (!string.IsNullOrWhiteSpace(part.FullPath)) _ = ToWorkspaceRelative(workspace, part.FullPath);
     }
 
-    private static NxLicenseEvidence CaptureLicenseEvidence(Session session)
+    internal static NxLicenseEvidence CaptureLicenseEvidence(Session session)
     {
         var manager = session.LicenseManager;
         var reserved = (manager.GetReservedLicenses(null) ?? [])
@@ -335,6 +343,14 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
                 new Dictionary<string, string> { ["source_role"] = "authoritative-native",
                     ["generator"] = "siemens-nxopen-print-pdf" })]);
         }
+        if (request.RequestedOutputs.Count == 1 && request.RequestedOutputs[0] is "drawing-representations" or "presentation-representations")
+        {
+            var role = request.RequestedOutputs[0];
+            var file = role == "drawing-representations" ? ExportRelatedDrawings(paths, cancellationToken) : ExportSavedViews(paths, cancellationToken);
+            return Task.FromResult<IReadOnlyList<NxAdapterOutput>>([new(role,
+                Path.GetRelativePath(paths.Workspace, file).Replace('\\', '/'), "application/zip",
+                new Dictionary<string, string> { ["source_role"] = "authoritative-native", ["generator"] = "siemens-nxopen-representations" })]);
+        }
         if (request.RequestedOutputs.SequenceEqual(["component-bundle"], StringComparer.OrdinalIgnoreCase))
         {
             var bundle = ExportComponentBundle(snapshot, paths, cancellationToken);
@@ -358,20 +374,23 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         if (request.RequestedOutputs.Contains("glb", StringComparer.OrdinalIgnoreCase))
         {
             var glb = ExportGlb(paths, cancellationToken, request.ReferenceSet);
+            var referenceGeometry = snapshot.Bodies is { Count: 0 } && string.Equals(
+                Environment.GetEnvironmentVariable("MODELRYX_NX_REFERENCE_GEOMETRY_ENABLED"), "true", StringComparison.OrdinalIgnoreCase);
             return Task.FromResult<IReadOnlyList<NxAdapterOutput>>
             ([new NxAdapterOutput("glb", Path.GetRelativePath(paths.Workspace, glb).Replace('\\', '/'),
                 "model/gltf-binary", new Dictionary<string, string>
                 {
                     ["source_role"] = "authoritative-native",
-                    ["generator"] = "siemens-nxopen-extended-reality",
+                    ["generator"] = referenceGeometry ? "modelryx-nx-reference-geometry" : "siemens-nxopen-extended-reality",
                     ["format"] = "glb",
-                    ["license_feature"] = "nx_xr"
+                    ["license_feature"] = referenceGeometry ? "native-session" : "nx_xr"
                 })]);
         }
         if (!request.RequestedOutputs.Contains("step", StringComparer.OrdinalIgnoreCase))
             return Task.FromResult<IReadOnlyList<NxAdapterOutput>>([]);
 
-        var step = ExportStep(paths, cancellationToken, request.ReferenceSet);
+        var step = ExportStep(paths, cancellationToken, request.ReferenceSet,
+            exportAssembly: snapshot.DocumentType == "assembly", arrangement: request.Arrangement);
         return Task.FromResult<IReadOnlyList<NxAdapterOutput>>
         ([new NxAdapterOutput("step", Path.GetRelativePath(paths.Workspace, step).Replace('\\', '/'),
             "model/step", new Dictionary<string, string>
@@ -447,7 +466,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
     }
 
     private static string ExportStep(NxAdapterPaths paths, CancellationToken cancellationToken,
-        string? referenceSetName = null, bool allowAssemblyBodies = false)
+        string? referenceSetName = null, bool allowAssemblyBodies = false, bool exportAssembly = false, string? arrangement = null)
     {
         Directory.CreateDirectory(paths.OutputDirectory);
         var output = Path.Combine(paths.OutputDirectory, "model.step");
@@ -462,20 +481,21 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             cancellationToken.ThrowIfCancellationRequested();
             session = Session.GetSession();
             previousComponentsToLoad = session.Parts.LoadOptions.ComponentsToLoad;
-            session.Parts.LoadOptions.ComponentsToLoad = LoadOptions.LoadComponents.None;
+            session.Parts.LoadOptions.ComponentsToLoad = exportAssembly ? LoadOptions.LoadComponents.All : LoadOptions.LoadComponents.None;
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);
-            if (openedPart is not Part part || (!allowAssemblyBodies && part.ComponentAssembly.RootComponent is not null))
+            if (openedPart is not Part part || (!exportAssembly && !allowAssemblyBodies && part.ComponentAssembly.RootComponent is not null))
                 throw new NotSupportedException("STEP export is currently qualified for simple parts only.");
-            if (part.DrawingSheets.ToArray().Length > 0)
-                throw new NotSupportedException("STEP export for documents containing drawing sheets is not supported.");
-            if (part.Bodies.ToArray().Length == 0)
+            ValidateLoadedParts(session, paths.Workspace);
+            if (exportAssembly) ApplyArrangement(part, arrangement);
+            if (!exportAssembly && part.Bodies.ToArray().Length == 0)
                 throw new NotSupportedException("STEP export requires at least one solid or sheet body; the native part contains no body geometry.");
-            Body[]? selectedBodies = allowAssemblyBodies ? part.Bodies.ToArray() : null;
+            NXObject[]? selectedBodies = allowAssemblyBodies ? part.Bodies.ToArray() : null;
             if (referenceSetName is not null && !string.Equals(referenceSetName, "Entire Part", StringComparison.OrdinalIgnoreCase))
             {
                 var referenceSet = part.GetAllReferenceSets().SingleOrDefault(set => set.Name.Equals(referenceSetName, StringComparison.OrdinalIgnoreCase))
                     ?? throw new NotSupportedException($"Component reference set '{referenceSetName}' was not found in '{Path.GetFileName(paths.Root)}'.");
-                selectedBodies = referenceSet.AskAllDirectMembers().OfType<Body>().ToArray();
+                selectedBodies = referenceSet.AskAllDirectMembers().Where(item => item is Body ||
+                    exportAssembly && item is NXOpen.Assemblies.Component).ToArray();
                 if (selectedBodies.Length == 0)
                     throw new NotSupportedException($"Component reference set '{referenceSetName}' has no directly selected bodies in '{Path.GetFileName(paths.Root)}'.");
             }
@@ -496,7 +516,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
             creator.OutputFile = temporary;
             creator.ObjectTypes.Solids = true;
             creator.ObjectTypes.Surfaces = true;
-            creator.ObjectTypes.Structures = false;
+            creator.ObjectTypes.Structures = exportAssembly;
             creator.ObjectTypes.Curves = false;
             creator.ObjectTypes.Csys = false;
             if (selectedBodies is not null)
@@ -553,11 +573,19 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         {
             cancellationToken.ThrowIfCancellationRequested();
             session = Session.GetSession();
-            if (!session.LicenseManager.CheckPresence("nx_xr"))
-                throw new NotSupportedException("The NX Extended Reality license feature nx_xr is unavailable.");
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);
             if (openedPart is not Part part || part.ComponentAssembly.RootComponent is not null)
                 throw new NotSupportedException("Direct GLB export is currently qualified for simple parts only.");
+            if (part.Bodies.ToArray().Length == 0 && string.Equals(
+                    Environment.GetEnvironmentVariable("MODELRYX_NX_REFERENCE_GEOMETRY_ENABLED"), "true", StringComparison.OrdinalIgnoreCase))
+            {
+                ExportReferenceGeometry(part, temporary, referenceSet, cancellationToken);
+                NxDerivedArtifactValidator.ValidateGlb(temporary);
+                File.Move(temporary, output, true);
+                return output;
+            }
+            if (!session.LicenseManager.CheckPresence("nx_xr"))
+                throw new NotSupportedException("The NX Extended Reality license feature nx_xr is unavailable.");
             if (!string.IsNullOrEmpty(referenceSet))
                 throw new NotSupportedException("Direct GLB for selected reference sets is unqualified; use STEP conversion.");
             creator = session.DexManager.CreateExtendedRealityFileCreator();

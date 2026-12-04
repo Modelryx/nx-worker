@@ -148,8 +148,8 @@ static int PrepareLocalPackage(string root, string packagePath)
     ConfigureLocalNxRuntime();
 #endif
     var analysis = NxMainThreadContext.Run(() => NxOpenDependencyAnalyzerFactory.Create().AnalyzeAsync(root, []));
-    if (analysis.DocumentType is not ("PART" or "ASSEMBLY"))
-        throw new NotSupportedException("Local NX preprocessing currently supports modeling parts and assemblies.");
+    if (analysis.DocumentType is not ("PART" or "ASSEMBLY" or "DRAWING"))
+        throw new NotSupportedException("Local NX preprocessing supports parts, assemblies and drawings.");
     if (analysis.MissingReferences.Count == 0 && !analysis.DiscoveryComplete)
         throw new InvalidDataException("NX could not complete reference discovery. " + string.Join(" ", analysis.Warnings));
 

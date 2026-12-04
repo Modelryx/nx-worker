@@ -15,7 +15,7 @@ public static class NxDerivedArtifactValidator
             "parasolid" => extension == ".x_t" || (allowBinaryParasolid && extension == ".x_b"),
             "glb" => extension == ".glb",
             "drawing-pdf" => extension == ".pdf",
-            "component-bundle" => extension == ".zip",
+            "component-bundle" or "drawing-representations" or "presentation-representations" => extension == ".zip",
             _ => false
         };
         if (!valid) throw new InvalidDataException($"NX output '{role}' has an incompatible file extension.");

@@ -19,11 +19,18 @@ builder.Services.AddSingleton<JobStore>();
 builder.Services.AddSingleton<JobQueue>();
 builder.Services.AddSingleton<JobCancellationRegistry>();
 builder.Services.AddSingleton<WorkerMetrics>();
+builder.Services.AddSingleton<NxLicenseMonitor>();
+builder.Services.AddSingleton<NxNativeExecutionGate>();
 builder.Services.AddHttpClient<StepWorkerClient>();
 builder.Services.AddHostedService<JobMaintenanceService>();
-if (builder.Configuration.GetValue("Worker:ProcessingEnabled", false)) builder.Services.AddHostedService<JobProcessor>();
+if (builder.Configuration.GetValue("Worker:ProcessingEnabled", false))
+{
+    builder.Services.AddHostedService<JobProcessor>();
+    builder.Services.AddHostedService<NxLicenseProbeService>();
+}
 var app = builder.Build();
 var store = app.Services.GetRequiredService<JobStore>();
+var licenses = app.Services.GetRequiredService<NxLicenseMonitor>();
 store.Load();
 
 bool AdapterAvailable() => File.Exists(builder.Configuration["Worker:AdapterExecutable"]);
@@ -45,7 +52,9 @@ string? WorkerKey() => new[]
     ? ("NX_ADAPTER_NOT_CONFIGURED", "NXOpen adapter is not configured.")
     : !ProcessingEnabled()
         ? ("NX_PROCESSING_DISABLED", "NX job processing is disabled.")
-        : ("NX_NATIVE_PROCESSING_UNQUALIFIED", "NX native processing has not been qualified on this host.");
+        : !NativeQualified()
+        ? ("NX_NATIVE_PROCESSING_UNQUALIFIED", "NX native processing has not been qualified on this host.")
+        : ("NX_LICENSE_" + licenses.Snapshot.Status, licenses.Snapshot.Detail);
 
 app.Use(async (context, next) =>
 {
@@ -63,7 +72,8 @@ app.Use(async (context, next) =>
 app.MapGet("/health", () => Results.Ok(new { status = "ok", cadSystem = "siemens_nx" }));
 app.MapGet("/ready", () =>
 {
-    if (CapabilitiesAvailable() && WorkerKey() is not null) return Results.Ok(new { status = "ready" });
+    if (CapabilitiesAvailable() && WorkerKey() is not null && licenses.Snapshot.Status == "VERIFIED")
+        return Results.Ok(new { status = "ready", license = licenses.Snapshot });
     var failure = ReadinessFailure();
     return Results.Json(
         new { status = "not_ready", reasonCode = failure.Code, reason = failure.Detail },
@@ -77,8 +87,25 @@ app.MapGet("/api/v1/capabilities", () =>
         builder.Configuration.GetValue("Worker:AssemblyProcessingQualified", false),
         builder.Configuration.GetValue("Worker:DrawingProcessingQualified", false) &&
             builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false),
-        builder.Configuration.GetValue("Worker:NativeGlbQualified", false),
-        builder.Configuration.GetValue("Worker:DrawingPdfEnabled", false));
+        builder.Configuration.GetValue("Worker:NativeGlbQualified", false) ||
+            builder.Configuration.GetValue("Worker:ReferenceGeometryEnabled", false) &&
+            builder.Configuration.GetValue("Worker:ReferenceGeometryQualified", false),
+        builder.Configuration.GetValue("Worker:DrawingPdfEnabled", false),
+        builder.Configuration.GetValue("Worker:AssemblyGlbEnabled", false) &&
+            builder.Configuration.GetValue("Worker:AssemblyGlbQualified", false),
+        builder.Configuration.GetValue("Worker:StepExportQualified", false),
+        builder.Configuration.GetValue("Worker:AssemblyStepExportQualified", false),
+        builder.Configuration.GetValue("Worker:RelatedDrawingsEnabled", false) &&
+            builder.Configuration.GetValue("Worker:RelatedDrawingsQualified", false) &&
+            builder.Configuration.GetValue("Worker:DrawingPdfEnabled", false),
+        builder.Configuration.GetValue("Worker:SavedViewsEnabled", false) && builder.Configuration.GetValue("Worker:SavedViewsQualified", false) &&
+            builder.Configuration.GetValue("Worker:GraphicalProcessingEnabled", false) &&
+            builder.Configuration.GetValue("Worker:GraphicalProcessingQualified", false) &&
+            File.Exists(builder.Configuration["Worker:GraphicalExecutable"]));
+    var roles = NativeCapabilities.OutputRoles(qualified, preferred.Values.SelectMany(roles => roles).Distinct());
+    var outputContracts = new Dictionary<string, string>();
+    if (roles.Contains("drawing-representations")) outputContracts["drawing-representations"] = "related-drawing-v1";
+    if (roles.Contains("presentation-representations")) outputContracts["presentation-representations"] = "saved-views-v1";
     return Results.Ok(new
     {
         cadSystem = "siemens_nx",
@@ -89,12 +116,13 @@ app.MapGet("/api/v1/capabilities", () =>
         contractVersions = new[] { "1.0" },
         documentKinds = preferred.Keys.ToArray(),
         sourceExtensions = new[] { ".prt" },
-        outputRoles = NativeCapabilities.OutputRoles(qualified, preferred.Values.SelectMany(roles => roles).Distinct()),
-        processingProfile = new { preferredOutputs = preferred },
+        outputRoles = roles,
+        processingProfile = new { preferredOutputs = preferred, outputContracts,
+            includeRelatedDrawings = outputContracts.ContainsKey("drawing-representations") },
         dependencyAnalysis = false,
         capabilities = NativeCapabilities.Features(CapabilitiesAvailable()),
         maxConcurrentJobs = 1,
-        license = new { status = "UNVERIFIED", detail = "No licensed NXOpen extraction has completed on this host.", lastVerifiedAt = (DateTimeOffset?)null },
+        license = licenses.Snapshot,
         nativeAdapterAvailable = AdapterAvailable(),
         jobProcessingAvailable = ProcessingEnabled(),
         nativeProcessingQualified = NativeQualified(),
@@ -131,7 +159,8 @@ app.MapGet("/api/v1/jobs/{id:guid}/outputs/{role}", (Guid id, string role, JobSt
     {
         "native-snapshot" => "nx.snapshot.json", "part-metadata" => "part-metadata.json",
         "model-preview" => "model-preview.json", "step" => "model.step", "parasolid" => "model.x_t",
-        "glb" => "model.glb", "drawing-pdf" => "drawing.pdf", _ => null
+        "glb" => "model.glb", "drawing-pdf" => "drawing.pdf",
+        "drawing-representations" => "drawing-representations.zip", "presentation-representations" => "presentation-representations.zip", _ => null
     };
     if (filename is null) return Results.NotFound();
     var path = Path.Combine(jobs.DirectoryFor(id), "output", filename);

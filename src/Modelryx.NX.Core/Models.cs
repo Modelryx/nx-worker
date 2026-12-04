@@ -84,6 +84,11 @@ public sealed record NxDrawingEntity(
 
 public sealed record NxUnassignedDrawingEntity(string Id, string Type, string? Text, JsonObject? Properties = null);
 
+public sealed record NxBomEvidence(string QuantityType, double? Quantity = null, string? Unit = null,
+    string? AsRequired = null, bool? NonGeometric = null, string? ItemNumber = null,
+    string? Structure = null, bool? Excluded = null, string? FamilyTemplate = null,
+    IReadOnlyList<string>? FamilyCriteria = null);
+
 public sealed record NxOccurrence(
     string Id,
     string Name,
@@ -111,7 +116,9 @@ public sealed record NxOccurrence(
     string? LoadDiagnostic = null,
     bool HasOwnGeometry = false,
     IReadOnlyList<NxAttribute>? PrototypeAttributes = null,
-    NxPhysical? OwnPhysical = null);
+    NxPhysical? OwnPhysical = null,
+    NxBomEvidence? Bom = null,
+    IReadOnlyList<double>? Color = null);
 
 public sealed record NxDrawingSheet(
     string Id,

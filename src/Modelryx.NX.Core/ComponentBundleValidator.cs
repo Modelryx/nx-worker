@@ -49,6 +49,9 @@ public static class NxComponentBundleValidator
                 transform[14]!.GetValue<double>() != 0 || transform[15]!.GetValue<double>() != 1)
                 throw new InvalidDataException("Component transform must be affine.");
             var file = NxRelativePath.Normalize(item["file"]?.GetValue<string>() ?? "").Replace('\\', '/');
+            if (item["color"] is { } color && (color is not JsonArray rgba || rgba.Count is not (3 or 4) ||
+                    rgba.Any(cell => cell is not JsonValue value || !value.TryGetValue<double>(out var number) || !double.IsFinite(number) || number < 0 || number > 1)))
+                throw new InvalidDataException("Component appearance must contain normalized finite RGB or RGBA values.");
             if (file == "manifest.json" || !files.ContainsKey(file))
                 throw new InvalidDataException("Component geometry is missing from its bundle.");
             used.Add(file);

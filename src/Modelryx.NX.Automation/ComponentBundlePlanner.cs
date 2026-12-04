@@ -7,7 +7,8 @@ public sealed record NxComponentGeometry(
     string File, string OccurrenceId, string PartId, string NodeType, string? ParentId,
     IReadOnlyList<double> Transform, string TransformUnits,
     [property: JsonIgnore] string PrototypePath,
-    [property: JsonIgnore] string? ReferenceSet);
+    [property: JsonIgnore] string? ReferenceSet,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<double>? Color = null);
 
 public static class NxComponentBundlePlanner
 {
@@ -56,7 +57,7 @@ public static class NxComponentBundlePlanner
                 variants.Add(key, file);
             }
             result.Add(new NxComponentGeometry(file, item.Id, item.PrototypeId, assembly ? "assembly" : "part", item.ParentId,
-                world[item.Id], "millimeter", path, item.ReferenceSet));
+                world[item.Id], "millimeter", path, item.ReferenceSet, item.Color));
         }
         if (result.Count == 0) throw new InvalidDataException("NX assembly has no visible, resolved geometry to export.");
         return result;

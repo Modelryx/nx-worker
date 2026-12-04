@@ -55,6 +55,12 @@ public static class NxAssemblyGraph
                 throw new InvalidDataException($"Occurrence {occurrence.Id} load diagnostic cannot be blank.");
             if (occurrence.SiblingOrder is < 0)
                 throw new InvalidDataException($"Occurrence {occurrence.Id} sibling order cannot be negative.");
+            if (occurrence.Color is { } color && (color.Count is not (3 or 4) || color.Any(value => !double.IsFinite(value) || value < 0 || value > 1)))
+                throw new InvalidDataException($"Occurrence {occurrence.Id} color must contain normalized finite RGB or RGBA values.");
+            if (occurrence.Bom is { } bom && (bom.QuantityType is not ("None" or "Integer" or "Real" or "AsRequired") ||
+                bom.Quantity is { } quantity && (!double.IsFinite(quantity) || quantity < 0 ||
+                    bom.QuantityType == "Integer" && (quantity != Math.Truncate(quantity) || quantity > int.MaxValue))))
+                throw new InvalidDataException($"Occurrence {occurrence.Id} native BOM quantity is invalid.");
             if (occurrence.RepresentationMode is { } mode && mode is not ("Exact" or "Lightweight" or "Partial" or "None"))
                 throw new InvalidDataException($"Occurrence {occurrence.Id} has an unsupported NX representation mode.");
             if (occurrence.DocumentKind is { } kind && kind is not ("part" or "subassembly"))

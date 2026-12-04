@@ -5,13 +5,19 @@ public static class NativeCapabilities
     public static bool Available(bool adapterAvailable, bool processingEnabled, bool qualified) =>
         adapterAvailable && processingEnabled && qualified;
     public static Dictionary<string, string[]> PreferredOutputs(bool qualified, bool assemblyQualified = false,
-        bool drawingQualified = false, bool glbQualified = false, bool drawingPdfEnabled = false)
+        bool drawingQualified = false, bool glbQualified = false, bool drawingPdfEnabled = false,
+        bool assemblyGlbQualified = false, bool stepQualified = false, bool assemblyStepQualified = false,
+        bool relatedDrawingsQualified = false, bool savedViewsQualified = false)
     {
         var outputs = new Dictionary<string, string[]>();
         if (!qualified) return outputs;
-        outputs.Add("part", glbQualified ? ["glb"] : []);
-        if (assemblyQualified) outputs.Add("assembly", []);
+        outputs.Add("part", (glbQualified ? new[] { "glb" } : []).Concat(stepQualified ? ["step"] : []).ToArray());
+        if (assemblyQualified) outputs.Add("assembly", (assemblyGlbQualified ? new[] { "glb" } : [])
+            .Concat(assemblyStepQualified ? ["step"] : []).ToArray());
         if (drawingQualified) outputs.Add("drawing", drawingPdfEnabled ? ["drawing-pdf"] : []);
+        foreach (var kind in new[] { "part", "assembly" }.Where(outputs.ContainsKey))
+            outputs[kind] = outputs[kind].Concat(relatedDrawingsQualified && drawingQualified ? new[] { "drawing-representations" } : [])
+                .Concat(savedViewsQualified ? new[] { "presentation-representations" } : []).ToArray();
         return outputs;
     }
 
@@ -19,6 +25,10 @@ public static class NativeCapabilities
     public static string[] Features(bool qualified) => qualified ? ["metadata-v1", "model-preview-v1"] : [];
     public static string[] OutputRoles(bool qualified, IEnumerable<string>? preferredOutputs = null) => qualified
         ? ["native-snapshot", "part-metadata", "model-preview", .. (preferredOutputs ?? [])] : [];
+
+    public static bool AssemblyGlbAvailable(bool nativeQualified, bool assemblyQualified,
+        bool enabled, bool glbQualified, bool developmentAllowed) => enabled &&
+        (nativeQualified ? assemblyQualified && glbQualified : developmentAllowed);
 
     // Development capabilities never make the host ready or alter the production capability set.
     // Assembly metadata/navigation is advertised here; optional component-bundle GLB conversion

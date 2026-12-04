@@ -70,10 +70,55 @@ capabilities. The server's `worker-sdk/README.md` and `worker-sdk/contract/opena
 | Drawing metadata | `Worker__DrawingProcessingQualified=true` and `Worker__DrawingProcessingEnabled=true` |
 | Preferred part GLB | `Worker__NativeGlbQualified=true` |
 | Preferred drawing PDF | Drawing metadata enabled and `Worker__DrawingPdfEnabled=true` |
+| Assembly GLB with occurrence selection | Assembly metadata enabled, `Worker__AssemblyGlbEnabled=true`, `Worker__AssemblyGlbQualified=true` |
+| Part / assembly STEP | `Worker__StepExportQualified=true` / `Worker__AssemblyStepExportQualified=true` |
+| Curve and point GLB | `Worker__ReferenceGeometryEnabled=true`, `Worker__ReferenceGeometryQualified=true` |
+| Related drawing PDFs | Drawing/PDF support enabled, `Worker__RelatedDrawingsEnabled=true`, `Worker__RelatedDrawingsQualified=true` |
+| Saved and existing exploded-view images | `Worker__SavedViewsEnabled=true`, `Worker__SavedViewsQualified=true` |
+| Job-owned graphical NX execution | `Worker__GraphicalProcessingEnabled=true`, `Worker__GraphicalProcessingQualified=true`, `Worker__GraphicalExecutable` set to `NXBIN/ugraf.exe` |
 
 Qualify each optional capability before enabling it. Generic publication requires `native-snapshot`,
 `part-metadata` and `model-preview`. NX advertises preferred exports per document kind. HTTP `/analyze`
 remains unsupported.
+
+`/ready` additionally requires current evidence that the exact features in the semicolon-separated
+`Worker__NativeLicenseFeatures` setting were observed checked out or reserved in an NX session.
+Qualification flags alone do not verify licensing. A disposable, file-free native probe refreshes
+evidence every `Worker__LicenseProbeSeconds` (900 by default); its timeout is 90 seconds. Probes
+share the job execution gate and do not compete with extraction for the single native slot.
+Successful extraction also refreshes evidence. Evidence persists across restarts and becomes stale
+after `Worker__LicenseEvidenceMaxAgeSeconds` (86400 by default). No required feature configuration
+means unverified licensing. `Worker__LicenseProbeEnabled=false` disables periodic refresh.
+
+Reference-only geometry uses the standard `glb` role and meters, without requiring the XR exporter.
+Curves are sampled native paths and unrelated points remain separate. Component bundles retain
+per-occurrence RGB/RGBA colors while sharing prototype geometry. Native BOM evidence retains
+quantity type/value/unit, as-required text, non-geometric state and family selection criteria;
+structured/parts-only views are explicitly occurrence-derived, not authoritative managed BOMs.
+Specialized reference/substitute policies still require native corpus qualification.
+
+Related drawing export searches only the provided workspace/package. Include related drawing
+`.prt` files in that package; reverse-reference discovery elsewhere on the client is not provided.
+`drawing-representations` uses `related-drawing-v1`; `presentation-representations` uses
+`saved-views-v1`. Both ZIPs contain a bounded manifest and per-export failure records. Saved-view
+rendering requires a graphical NX session. The optional graphical route starts a new NX process
+with its native `USER_STARTUP` hook and the adapter's `Startup()` entry point. It stages only
+Modelryx assemblies, uses the installed NX bindings, waits for an atomic result and confirms
+termination of the owned process before publication. Timeout/cancellation still use the native
+process-tree controls and execution gate. Existing desktop sessions are not attached to.
+
+The standalone adapter runs in batch mode and reports `NX_GRAPHICS_SESSION_REQUIRED` for image
+requests. Both saved-view and graphical qualification flags are required for production advertising.
+Graphical execution needs an interactive Windows desktop account with NX configured and licensed;
+qualify that actual account and license bundle before enabling it. Production flags default to off.
+Run `tests/Invoke-NxSavedViewGraphicalCheck.ps1` against a native `Parity` build to check automatic
+startup, seven native saved cameras and unchanged source bytes. The batch counterpart is
+`tests/Invoke-NxSavedViewBatchCheck.ps1`. Add `-ExplodedAssembly` to the graphical check for a
+generated two-placement assembly with a native explosion. Broader exploded-view corpora still
+require qualification.
+After a graphical check, run the API test harness with `--graphical-evidence <evidence-directory>`
+to verify the real native artifacts through API normalization, required roles and digest validation.
+Update the Modelryx server with the saved-view bundle contract before advertising that capability.
 
 ## Install the client preprocessor
 
@@ -88,11 +133,14 @@ Use the exact administrator-assigned worker ID. The script installs the preproce
 files and accepts `-PreprocessorDirectory`, `-Version`, and `-InstallDirectory`. Set `UGII_BASE_DIR` on
 the client for a non-default NX installation.
 
-The agent passes a modeling part or assembly and an existing output directory. The preprocessor
+The agent passes a part, assembly or drawing and an existing output directory. The preprocessor
 discovers references, creates `cad-package.zip`, and returns a one-line dependency report after
 reopening the package in a fresh NX process. Missing or externally resolved references block
 acceptance. The preprocessor uses the client NX installation. It needs no worker key.
 The existing explicit `<root.prt> <output.zip> [dependency.prt ...]` mode is available for manual use.
+Drawing discovery includes master-model components, interpart parents and native view parents.
+An unexplained loaded document, incomplete graph or externally resolved dependency prevents
+certification. Drawings use the same exact isolated inventory/edge checks as assemblies.
 
 ## Native HTTP contract
 

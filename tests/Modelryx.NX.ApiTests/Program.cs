@@ -13,6 +13,11 @@ using Modelryx.NX.Core;
 
 if (args.Length > 0)
 {
+    if (args.Length == 2 && args[0] == "--graphical-evidence")
+    {
+        await GraphicalPublicationChecks.RunAsync(args[1]);
+        return;
+    }
     if (args.Length != 3 || args[0] != "--native-shutdown")
         throw new ArgumentException("Usage: --native-shutdown <repository-directory> <NX-directory>");
     await NativeShutdownChecks.RunAsync(args[1], args[2]);
@@ -107,6 +112,16 @@ Assert(qualifiedProfile.Keys.SequenceEqual(["part", "assembly", "drawing"]) &&
        NativeCapabilities.OutputRoles(true, qualifiedProfile.Values.SelectMany(roles => roles))
            .SequenceEqual(["native-snapshot", "part-metadata", "model-preview", "glb", "drawing-pdf"]),
     "qualified optional roles match the server's per-document processing profile");
+Assert(NativeCapabilities.PreferredOutputs(true, assemblyQualified: true, assemblyGlbQualified: true)["assembly"].SequenceEqual(["glb"]) &&
+       !NativeCapabilities.PreferredOutputs(true, assemblyGlbQualified: true).ContainsKey("assembly"),
+    "assembly GLB advertisement requires assembly qualification");
+Assert(NativeCapabilities.AssemblyGlbAvailable(true, true, true, true, false) &&
+       !NativeCapabilities.AssemblyGlbAvailable(true, true, true, false, true) &&
+       !NativeCapabilities.AssemblyGlbAvailable(true, false, true, true, true) &&
+       !NativeCapabilities.AssemblyGlbAvailable(true, true, false, true, true) &&
+       NativeCapabilities.AssemblyGlbAvailable(false, false, true, false, true) &&
+       !NativeCapabilities.AssemblyGlbAvailable(false, false, true, false, false),
+    "production assembly GLB requires independent qualification; development requires explicit opt-in");
 Assert(NativeCapabilities.PreferredOutputs(false, true, true, true, true).Count == 0 &&
        NativeCapabilities.PreferredOutputs(true, drawingPdfEnabled: true).Keys.SequenceEqual(["part"]),
     "optional settings cannot qualify a host or enable drawing publication on their own");
@@ -125,6 +140,20 @@ Assert(!NativeCapabilities.DevelopmentAvailable(false, true, true, false) &&
 var root = Path.Combine(Path.GetTempPath(), $"modelryx-nx-api-test-{Guid.NewGuid():N}");
 try
 {
+    var licenseConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    { ["Worker:DataDirectory"] = Path.Combine(root, "license"), ["Worker:NativeLicenseFeatures"] = "modeling" }).Build();
+    var licenseMonitor = new NxLicenseMonitor(licenseConfiguration);
+    Assert(licenseMonitor.Snapshot.Status == "UNVERIFIED", "new host has no license evidence");
+    licenseMonitor.Observe(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", [new("modeling", true, false, false)], []));
+    Assert(licenseMonitor.Snapshot.Status == "UNVERIFIED", "available feature alone does not prove checkout");
+    licenseMonitor.Observe(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", [new("modeling", true, true, false)], []));
+    Assert(new NxLicenseMonitor(licenseConfiguration).Snapshot.Status == "VERIFIED", "observed checkout survives restart");
+    Assert(NxLicenseMonitor.Evaluate(licenseMonitor.Snapshot, ["translator"], DateTimeOffset.UtcNow, TimeSpan.FromHours(1)).Status == "UNVERIFIED",
+        "changing the required feature bundle invalidates old evidence");
+    Assert(NxLicenseMonitor.Evaluate(licenseMonitor.Snapshot, ["modeling"], DateTimeOffset.UtcNow.AddDays(2), TimeSpan.FromHours(1)).Status == "STALE",
+        "old evidence cannot certify readiness");
+    licenseMonitor.ObserveFailure("NX license checkout failed");
+    Assert(licenseMonitor.Snapshot.Status == "ERROR", "a later native license failure invalidates success");
     var publishMethod = typeof(JobStore).GetMethod("PublishDirectoryAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
     Task Publish(string from, string to, CancellationToken token, Action<string, string> move) =>
         (Task)publishMethod.Invoke(null, [from, to, token, move])!;
@@ -190,6 +219,20 @@ try
     await WorkerBoundaryChecks.CheckNativeConfigurationAsync(root, buildConfiguration);
     var fakeAdapter = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests",
         "Modelryx.NX.FakeAdapter", "bin", buildConfiguration, "net8.0", "Modelryx.NX.FakeAdapter.exe"));
+    var probeConfiguration = new ConfigurationBuilder().AddConfiguration(licenseConfiguration).AddInMemoryCollection(
+        new Dictionary<string, string?> { ["Worker:AdapterExecutable"] = fakeAdapter }).Build();
+    using (var probeService = new NxLicenseProbeService(probeConfiguration, licenseMonitor, new NxNativeExecutionGate(),
+               NullLogger<NxLicenseProbeService>.Instance))
+    {
+        await probeService.StartAsync(CancellationToken.None);
+        try
+        {
+            var until = DateTimeOffset.UtcNow.AddSeconds(15);
+            while (DateTimeOffset.UtcNow < until && licenseMonitor.Snapshot.Status != "VERIFIED") await Task.Delay(50);
+            Assert(licenseMonitor.Snapshot.Status == "VERIFIED", "periodic disposable license probe refreshes failed evidence without a CAD job");
+        }
+        finally { await probeService.StopAsync(CancellationToken.None); }
+    }
     var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["Worker:DataDirectory"] = root,
@@ -417,12 +460,15 @@ try
         }
         finally { await fallbackProcessor.StopAsync(CancellationToken.None); }
     }
-    foreach (var (supported, required, omitted) in new[] { (true, true, false), (false, false, false), (false, true, false), (true, true, true) })
+    foreach (var (supported, required, omitted, production) in new[] { (true, true, false, false), (false, false, false, false), (false, true, false, false), (true, true, true, false), (true, true, false, true) })
     {
         var assemblyId = Guid.NewGuid();
         var assemblyConfiguration = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(
             new Dictionary<string, string?> { ["Worker:DataDirectory"] = Path.Combine(root, assemblyId.ToString("N")),
-                ["Worker:AssemblyGlbEnabled"] = "true" }).Build();
+                ["Worker:AssemblyGlbEnabled"] = "true", ["Worker:AllowUnqualifiedAdapter"] = "true",
+                ["Worker:NativeProcessingQualified"] = production.ToString(),
+                ["Worker:AssemblyProcessingQualified"] = production.ToString(),
+                ["Worker:AssemblyGlbQualified"] = production.ToString() }).Build();
         var assemblyStore = new JobStore(assemblyConfiguration); assemblyStore.Load();
         await assemblyStore.CreateAsync(request with { JobId = assemblyId, DocumentKind = "assembly",
             Configuration = new ConfigurationContract("test-assembly-bundle"),
@@ -473,6 +519,39 @@ try
             }
         }
         finally { await assemblyProcessor.StopAsync(CancellationToken.None); }
+    }
+    foreach (var role in new[] { "drawing-representations", "presentation-representations" })
+    {
+        var representationId = Guid.NewGuid();
+        var settings = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Worker:DataDirectory"] = Path.Combine(root, representationId.ToString("N")),
+                ["Worker:GraphicalProcessingEnabled"] = (role == "presentation-representations").ToString(),
+                ["Worker:GraphicalExecutable"] = fakeAdapter }).Build();
+        var representations = new JobStore(settings); representations.Load();
+        await representations.CreateAsync(request with { JobId = representationId, RequiredOutputs = ["native-snapshot", role], PreferredOutputs = [] },
+            new MemoryStream(bytes), CancellationToken.None);
+        using var representationProcessor = new JobProcessor(new JobQueue(), representations, new JobCancellationRegistry(), settings,
+            new WorkerMetrics(), NullLogger<JobProcessor>.Instance);
+        await representationProcessor.StartAsync(CancellationToken.None);
+        try
+        {
+            var until = DateTimeOffset.UtcNow.AddSeconds(30);
+            while (DateTimeOffset.UtcNow < until && representations.Get(representationId)?.State is not (JobState.ReadyToPublish or JobState.Partial or JobState.Failed)) await Task.Delay(50);
+            var job = representations.Get(representationId)!;
+            if (role == "presentation-representations")
+                Assert(File.Exists(Path.Combine(representations.DirectoryFor(representationId), "workspace", "graphics-launched.txt")),
+                    "saved-view job uses the graphical startup transport");
+            Assert(job.State is JobState.ReadyToPublish or JobState.Partial, $"{role} publishes through the adapter boundary: {job.Error?.Message}");
+            var artifact = job.Result!.Outputs.Single(item => item.Role == role);
+            var path = Path.Combine(representations.DirectoryFor(representationId), "output", role + ".zip");
+            Assert(artifact.MediaType == "application/zip" && artifact.Size == new FileInfo(path).Length &&
+                artifact.Sha256 == Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path))).ToLowerInvariant(),
+                "representation publication preserves bounded artifact bytes and digest");
+            var recovered = new JobStore(settings); recovered.Load();
+            Assert(recovered.Get(representationId)?.Result?.Outputs.Any(item => item.Role == role) == true,
+                "published representation contracts survive journal recovery");
+        }
+        finally { await representationProcessor.StopAsync(CancellationToken.None); }
     }
     var interruptedId = Guid.NewGuid();
     var interruptedRequest = request with { JobId = interruptedId };
@@ -1193,7 +1272,8 @@ try
         qualifiedOutput = qualifiedApi.StandardOutput.ReadToEndAsync();
         using var client = new HttpClient { BaseAddress = new Uri(address!) };
         using var ready = await client.GetAsync("/ready");
-        Assert(ready.StatusCode == HttpStatusCode.OK, "qualified host accepts anonymous server readiness probes");
+        Assert(ready.StatusCode == HttpStatusCode.ServiceUnavailable,
+            "qualification alone cannot make a host ready without current required-license evidence");
         client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
         var capabilities = JsonNode.Parse(await client.GetStringAsync("/api/v1/capabilities"))!;
         Assert(capabilities["contractVersion"]!.GetValue<string>() == "1.0" &&

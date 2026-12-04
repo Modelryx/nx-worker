@@ -4,6 +4,21 @@ using System.IO.Compression;
 using Modelryx.NX.Automation;
 using Modelryx.NX.Core;
 
+if (args.Length == 1 && args[0] == "-nx")
+{
+    var graphicalRequest = Environment.GetEnvironmentVariable("MODELRYX_NX_GRAPHICAL_REQUEST")
+        ?? throw new InvalidDataException("Fake graphical request is missing.");
+    await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(graphicalRequest)!, "graphics-launched.txt"), "test-owned process");
+    args = ["--request", graphicalRequest];
+}
+if (args.Length == 2 && args[0] == "--license-probe")
+{
+    var features = (Environment.GetEnvironmentVariable("MODELRYX_NX_REQUIRED_LICENSES") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+        .Select(name => new NxLicenseFeatureState(name, true, true, false)).ToArray();
+    await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", features, []),
+        new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    return 0;
+}
 if (args.Length != 2 || args[0] != "--request") return 2;
 var request = JsonSerializer.Deserialize<NxAdapterRequest>(await File.ReadAllTextAsync(args[1]),
     new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? throw new InvalidDataException("Missing request.");
@@ -102,6 +117,28 @@ internal sealed class FakeNxExtractionBackend : INxExtractionBackend
         NxAdapterPaths paths, NxSnapshot snapshot, CancellationToken cancellationToken = default)
     {
         var outputs = new List<NxAdapterOutput>();
+        if (request.RequestedOutputs.Count == 1 && request.RequestedOutputs[0] is "drawing-representations" or "presentation-representations")
+        {
+            var role = request.RequestedOutputs[0];
+            Directory.CreateDirectory(paths.OutputDirectory);
+            var file = Path.Combine(paths.OutputDirectory, role + ".zip");
+            using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
+            {
+                var manifest = role == "drawing-representations"
+                    ? """{"drawings":[{"file":"drawing.pdf","sheetCount":1}],"failures":[],"discoveryComplete":true}"""
+                    : """{"views":[{"file":"view.png","viewName":"Front","viewType":"saved"}],"failures":[],"discoveryComplete":true}""";
+                using (var writer = new StreamWriter(archive.CreateEntry("manifest.json").Open())) await writer.WriteAsync(manifest);
+                if (role == "drawing-representations")
+                { using var writer = new StreamWriter(archive.CreateEntry("drawing.pdf").Open()); await writer.WriteAsync("%PDF-1.4\nfixture\n%%EOF"); }
+                else
+                {
+                    using var stream = archive.CreateEntry("view.png").Open();
+                    await stream.WriteAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2ZpAAAAAASUVORK5CYII="));
+                }
+            }
+            return [new(role, Path.GetRelativePath(paths.Workspace, file).Replace('\\', '/'), "application/zip",
+                new Dictionary<string, string> { ["source_role"] = "authoritative-native", ["generator"] = "fake-representations" })];
+        }
         if (request.RequestedOutputs.Contains("component-bundle", StringComparer.OrdinalIgnoreCase))
         {
             Directory.CreateDirectory(paths.OutputDirectory);

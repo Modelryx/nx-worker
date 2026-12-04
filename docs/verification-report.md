@@ -683,3 +683,101 @@ No source CAD files should be edited to run these checks. The final runner uses 
 storage, and test-owned processes are stopped by each suite. See README for fixture generation and
 individual mode commands. No production configuration or `.prt` routing is enabled by this report.
 
+
+## AutoCAD/Inventor parity changes (2026-12-03)
+
+Implemented the reviewed priority order: independently qualified production assembly GLB routing;
+durable/current license reporting with a periodic disposable probe and shared execution gate;
+native BOM quantity/non-geometric/family evidence; drawing dependency preprocessing; public
+qualified part/assembly STEP; point/curve GLB; related drawing bundles; occurrence colors; and
+saved/exploded-view image bundle export with the server's explicit saved-views-v1 contract.
+
+Verification completed:
+
+- SDK-free Core and API harnesses passed, including production assembly GLB conversion, license
+  persistence/staleness/feature changes/failure/periodic refresh, representation manifest validation,
+  artifact digest checks and durable result recovery.
+- Native NX2506 Adapter and Preprocessor builds passed. The adapter retains existing native API
+  warnings and uses one deprecated UF image-capture fallback for older graphical sessions.
+- The final native toycar smoke passed whole-assembly STEP plus the shared-prototype bundle:
+  eight placements, three geometry files, native BOM evidence and normalized occurrence colors.
+  Vendor and reconstructed source hashes were unchanged. Evidence:
+  artifacts/component-bundle-b4bd1c2437214a848ea9d8eef7eed233/.
+- Generated metric/inch reference parts produced native GLBs without the XR exporter. A separate
+  master-model drawing produced a related PDF and passed fresh-process isolated package reopening
+  with exactly two native files. Original fixture hashes were unchanged. The file-free license
+  probe honestly reported NO_REQUIRED_FEATURES_CONFIGURED. Evidence:
+  artifacts/parity-ad9fb5e0697e4a0b87936b98c7dc0a4b/.
+- Dependency-free Python tests passed against the actual server output policy and bundle validator,
+  including invalid PNG, camera identity, dimensions, undeclared inventory and contract rejection.
+  The full server pytest suite could not run because pytest is absent in the local Python runtime.
+- Whitespace and PowerShell syntax checks passed. Windows denied symbolic-link creation, so the
+  existing Core link test remains explicitly skipped.
+
+Saved-view rendering is implemented but is not qualified in the standalone batch adapter. NX's
+image builder and UF image fallback reject the graphics context; all seven views retain failure
+records rather than placeholder images. SavedViewsEnabled and SavedViewsQualified remain false.
+The default native parity smoke fails this case; -SkipSavedViewQualification explicitly allows
+the unrelated reference/PDF/dependency/license checks to run without certifying rendering.
+
+Production flags remain false. Broader native reference/substitute/family semantics, production
+assembly conversion through a real geometry service, graphics-host saved/exploded views and broader
+corpus qualification remain open. Related drawing search is restricted to files supplied in the
+workspace/package and does not discover reverse references elsewhere on the client.
+## Desktop graphics verification (2026-12-04)
+
+NX 2506 is installed and its graphical desktop session was exercised directly. Seven saved views
+(Back, Bottom, Front, Isometric, Left, Right and Top) exported successfully using the native
+ImageExportBuilder, with zero export failures. The isometric PNG was visually inspected. The copied
+source SHA-256 remained 879784cc55a4529d3ce5436cfea486ac2c86096b7e7bc6d5511ef84d9206c6b1.
+Evidence: artifacts/desktop-check-b70d5a69634b454fa0c1b5898f03d093/graphical-saved-views/manifest.json.
+The reusable qualification journal is tests/qualify_graphical_saved_views.py.
+
+This corrects the earlier host-level interpretation: desktop graphics works on this machine.
+The standalone NXOpen adapter is a batch session. It now checks Session.IsBatch and reports
+NX_GRAPHICS_SESSION_REQUIRED before attempting image builders, while retaining native snapshot
+evidence. Graphical worker transport and exploded-view corpus qualification remain open; desktop
+journal success alone does not qualify those paths or enable production capabilities.
+
+## Automatic graphical worker verification (2026-12-04)
+
+This supersedes the graphical transport gap in the desktop-only check above. The worker now starts
+its own graphical NX process with the native USER_STARTUP/Startup() extension hook, publishes an
+atomic native result and confirms termination of that owned process before API publication. It uses
+installed NX bindings and stages only Modelryx assemblies; no existing user session is attached.
+
+- The installed NX2506 automatic graphical check passed seven saved views with zero export failures
+  and unchanged source bytes. The isometric PNG was visually inspected with the full body visible.
+  Native source cameras are preserved. Only newly generated test fixtures are fitted before the
+  worker's source hash baseline; exports do not refit saved user cameras.
+- Real graphical outputs passed API normalization, all four required roles, representation inventory,
+  provenance, byte-size and SHA-256 validation. Evidence:
+  artifacts/saved-view-graphical-28136e93e84d49659ac3f05ff0786ff8/.
+  API publication evidence: publication-3e5eafd5ff4f48da8169020b82e1a45f/ within that directory.
+- Final SDK-free Core and API harnesses passed, including graphical transport through the fake adapter,
+  timeout/cancellation, durable publication and license checks. The API build passed without warnings.
+- Focused Python tests against the actual server bundle policy/validator passed. Full server pytest
+  remains unavailable in the installed runtime. Windows symbolic-link creation remains unavailable.
+- PowerShell syntax and repository whitespace checks passed.
+
+This verifies development-host saved-view rendering and the automatic graphics hook, not exploded
+assemblies or general production readiness. Graphical execution requires an interactive Windows
+account with the actual NX profile and licenses qualified. SavedViewsQualified and
+GraphicalProcessingQualified remain false in checked-in defaults, alongside the other production
+qualification flags. No production endpoint was changed.
+
+
+### 2026-12-04 - Native exploded assembly follow-up
+
+The graphical check now accepts -ExplodedAssembly. It generates a two-placement assembly with a
+native displaced-component explosion, exports seven saved views plus that explosion, and verifies
+all source .prt hashes. The installed NX2506 run passed eight views and zero export failures.
+The exploded PNG was visually inspected; API normalization/publication and the actual server bundle
+validator accepted the real eight-view ZIP. The API evidence reader now uses the snapshot's native
+document kind for both part and assembly checks. Final API build: zero warnings and errors.
+
+Evidence: artifacts/saved-view-graphical-93aaa3c1ffa241f39a1d57486dcc3d67/.
+API publication evidence: publication-07bc0f591ad4466896e8b08fa18bf7bd/ within that directory.
+This verifies a generated explosion on this host. Complex assemblies, multiple explosions,
+production desktop accounts and broader production corpora still require qualification. All
+production enablement and qualification defaults remain false.

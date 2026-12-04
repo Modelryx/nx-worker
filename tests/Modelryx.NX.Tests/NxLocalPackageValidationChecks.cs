@@ -48,13 +48,9 @@ internal static class NxLocalPackageValidationChecks
                 throw new Exception("Explicit lists cannot certify native discovery.");
             }
             catch (InvalidDataException) { }
-            try
-            {
-                await NxLocalPackageValidator.ValidateAsync(package.PackagePath, Path.Combine(directory, "drawing"),
-                    new ReopenAnalyzer(stagedRoot => Reopen(stagedRoot) with { DocumentType = "DRAWING" }));
-                throw new Exception("Unqualified drawing references passed.");
-            }
-            catch (NotSupportedException) { }
+            var drawing = await NxLocalPackageValidator.ValidateAsync(package.PackagePath, Path.Combine(directory, "drawing"),
+                new ReopenAnalyzer(stagedRoot => Reopen(stagedRoot) with { DocumentType = "DRAWING" }));
+            if (drawing.DocumentType != "DRAWING") throw new Exception("Drawing package did not retain its document kind.");
         }
         finally { Directory.Delete(directory, true); }
     }

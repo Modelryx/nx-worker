@@ -54,8 +54,46 @@ internal sealed class NxOpenDependencyAnalyzer(string? packageDirectory = null) 
             var visited = new HashSet<string>(StringComparer.Ordinal);
             if (part.ComponentAssembly.RootComponent is { } rootComponent)
                 discoveryComplete &= Visit(rootComponent, root, evidence, visited, warnings, cancellationToken);
+            var documents = new Queue<Part>();
+            var inspected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            documents.Enqueue(part);
+            while (documents.TryDequeue(out var current))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!inspected.Add(current.FullPath)) continue;
+                try
+                {
+                    foreach (var dependency in current.GetInterpartParents()) AddDocument(dependency, "interpart");
+                    foreach (var sheet in current.DrawingSheets.ToArray())
+                        foreach (var view in sheet.GetDraftingViews())
+                        {
+                            NXOpen.UF.UFSession.GetUFSession().Draw.AskViewScale(view.Tag, out var parent, out _);
+                            if (parent != Tag.Null && NXOpen.Utilities.NXObjectManager.Get(parent) is NXObject modelView &&
+                                modelView.OwningPart is Part model) AddDocument(model, "drawing-view:" + sheet.Name + "/" + view.Name);
+                        }
+                    void AddDocument(Part dependency, string relationship)
+                    {
+                        if (dependency.Tag == current.Tag) return;
+                        var path = dependency.FullPath;
+                        evidence.Add(new NxNativeReference(current.FullPath, path, path, relationship));
+                        documents.Enqueue(dependency);
+                        if (dependency.ComponentAssembly.RootComponent is { } component)
+                            discoveryComplete &= Visit(component, path, evidence, visited, warnings, cancellationToken);
+                    }
+                }
+                catch (NXException error)
+                {
+                    discoveryComplete = false;
+                    warnings.Add($"NX drawing/interpart references for '{current.FullPath}' are incomplete: {error.Message}");
+                }
+            }
+            // Any native file loaded outside the discovered graph prevents us certifying completeness.
+            var discovered = evidence.Select(item => item.ResolvedPath).Append(root).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var loaded in session.Parts.ToArray())
+                if (!string.IsNullOrWhiteSpace(loaded.FullPath) && !discovered.Contains(loaded.FullPath))
+                { discoveryComplete = false; warnings.Add($"Loaded NX document has no discovered reference edge: '{loaded.FullPath}'."); }
             var documentType = part.DrawingSheets.ToArray().Length > 0 ? "DRAWING" :
-                evidence.Count > 0 ? "ASSEMBLY" : "PART";
+                part.ComponentAssembly.RootComponent is not null ? "ASSEMBLY" : "PART";
             return Task.FromResult(NxDependencyAnalysisBuilder.FromNativeReferences(root, evidence, warnings,
                 discoveryComplete) with { DocumentType = documentType });
         }

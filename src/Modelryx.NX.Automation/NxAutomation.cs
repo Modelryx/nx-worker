@@ -458,7 +458,7 @@ public sealed class NxExtractionService(INxExtractionBackend backend, string ada
         {
             "step" => "model/step", "parasolid" => "application/x-parasolid",
             "glb" => "model/gltf-binary", "drawing-pdf" => "application/pdf",
-            "component-bundle" => "application/zip", _ => null
+            "component-bundle" or "drawing-representations" or "presentation-representations" => "application/zip", _ => null
         };
         if (!string.Equals(output.MediaType, mediaType, StringComparison.OrdinalIgnoreCase))
             throw new NxExportException("NX_EXPORT_INVALID_RESULT", $"Export '{role}' has an invalid media type.");

@@ -41,8 +41,11 @@ public sealed class JobCancellationRegistry
 }
 
 public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellationRegistry cancellations, StepWorkerClient stepWorker,
-    IConfiguration configuration, WorkerMetrics metrics, ILogger<JobProcessor> logger) : BackgroundService
+    IConfiguration configuration, WorkerMetrics metrics, ILogger<JobProcessor> logger, NxLicenseMonitor? licenseMonitor = null,
+    NxNativeExecutionGate? nativeGate = null) : BackgroundService
 {
+    private readonly NxLicenseMonitor licenses = licenseMonitor ?? new NxLicenseMonitor(configuration);
+    private readonly NxNativeExecutionGate executionGate = nativeGate ?? new NxNativeExecutionGate();
     public JobProcessor(JobQueue queue, JobStore store, JobCancellationRegistry cancellations,
         IConfiguration configuration, WorkerMetrics metrics, ILogger<JobProcessor> logger)
         : this(queue, store, cancellations, new StepWorkerClient(new HttpClient(), configuration), configuration, metrics, logger) { }
@@ -111,18 +114,27 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             var wantsGlb = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
                 .Contains("glb", StringComparer.OrdinalIgnoreCase);
             var directGlbEnabled = job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) &&
-                configuration.GetValue("Worker:NativeGlbQualified", false);
+                (configuration.GetValue("Worker:NativeGlbQualified", false) ||
+                 configuration.GetValue("Worker:ReferenceGeometryEnabled", false) &&
+                 (configuration.GetValue("Worker:ReferenceGeometryQualified", false) ||
+                  !configuration.GetValue("Worker:NativeProcessingQualified", false) &&
+                  configuration.GetValue("Worker:AllowUnqualifiedAdapter", false)));
             var useComponentBundle = wantsGlb && job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
-                configuration.GetValue("Worker:AssemblyGlbEnabled", false) &&
-                !configuration.GetValue("Worker:NativeProcessingQualified", false);
+                NativeCapabilities.AssemblyGlbAvailable(
+                    configuration.GetValue("Worker:NativeProcessingQualified", false),
+                    configuration.GetValue("Worker:AssemblyProcessingQualified", false),
+                    configuration.GetValue("Worker:AssemblyGlbEnabled", false),
+                    configuration.GetValue("Worker:AssemblyGlbQualified", false),
+                    configuration.GetValue("Worker:AllowUnqualifiedAdapter", false));
             var useStepGlbFallback = wantsGlb && (!directGlbEnabled || useComponentBundle);
             var adapterRoles = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
-                .Where(role => new[] { "native-snapshot", "step", "parasolid", "glb", "drawing-pdf" }
+                .Where(role => new[] { "native-snapshot", "step", "parasolid", "glb", "drawing-pdf", "drawing-representations", "presentation-representations" }
                     .Contains(role, StringComparer.OrdinalIgnoreCase) && (!useStepGlbFallback ||
                         !role.Equals("glb", StringComparison.OrdinalIgnoreCase)))
                 // Keep STEP available for a converter fallback if a qualified direct GLB attempt
                 // fails at runtime (for example, an nx_xr license cannot be acquired).
-                .Append(useComponentBundle ? "component-bundle" : wantsGlb ? "step" : "native-snapshot")
+                .Append(useComponentBundle ? "component-bundle" : wantsGlb &&
+                    job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) ? "step" : "native-snapshot")
                 .Append("native-snapshot").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var request = new NxAdapterRequest("1.0", id, workspace,
                 Path.GetRelativePath(workspace, root), snapshotRelative, outputRelative,
@@ -141,6 +153,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         }
         catch (AdapterFailureException error)
         {
+            if (error.Stage == "native_extraction") licenses.ObserveFailure(error.Message);
             await RetryOrFailAsync(id, error.Code, error.Message, error.Retryable, error.Stage, linked.Token);
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested && !hostToken.IsCancellationRequested)
@@ -220,7 +233,13 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var diagnostics = Path.Combine(workspace, "adapter", "diagnostics");
         WorkspacePathGuard.RejectLinks(workspace, diagnostics);
         Directory.CreateDirectory(diagnostics);
-        var start = new ProcessStartInfo(executable)
+        var graphical = configuration.GetValue("Worker:GraphicalProcessingEnabled", false) &&
+            (!configuration.GetValue("Worker:NativeProcessingQualified", false) ||
+             configuration.GetValue("Worker:GraphicalProcessingQualified", false));
+        var graphicalExecutable = configuration["Worker:GraphicalExecutable"];
+        if (graphical && (!File.Exists(graphicalExecutable) || !File.Exists(Path.ChangeExtension(executable, ".dll"))))
+            throw new AdapterFailureException("NX_GRAPHICAL_HOST_NOT_CONFIGURED", "Configure the graphical NX executable and native adapter DLL.", false, "initializing");
+        var start = new ProcessStartInfo(graphical ? graphicalExecutable! : executable)
         {
             UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             CreateNoWindow = true, WorkingDirectory = workspace
@@ -234,15 +253,56 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         start.Environment["TMP"] = diagnostics;
         start.Environment["MODELRYX_NX_DIAGNOSTICS_DIR"] = diagnostics;
         start.Environment["MODELRYX_NX_REQUIRED_LICENSES"] = configuration["Worker:NativeLicenseFeatures"] ?? string.Empty;
+        start.Environment["MODELRYX_NX_PRODUCTION_QUALIFIED"] = configuration.GetValue("Worker:NativeProcessingQualified", false).ToString();
+        start.Environment["MODELRYX_NX_REFERENCE_GEOMETRY_ENABLED"] =
+            (configuration.GetValue("Worker:ReferenceGeometryEnabled", false) &&
+             (!configuration.GetValue("Worker:NativeProcessingQualified", false) ||
+              configuration.GetValue("Worker:ReferenceGeometryQualified", false))).ToString();
         start.Environment["MODELRYX_NX_DRAWING_ENABLED"] = configuration.GetValue("Worker:DrawingProcessingEnabled", false).ToString();
         start.Environment["MODELRYX_NX_DRAWING_PDF_ENABLED"] = configuration.GetValue("Worker:DrawingPdfEnabled", false).ToString();
-        start.ArgumentList.Add("--request"); start.ArgumentList.Add(requestPath);
+        start.Environment["MODELRYX_NX_RELATED_DRAWINGS_ENABLED"] =
+            (configuration.GetValue("Worker:RelatedDrawingsEnabled", false) &&
+             (!configuration.GetValue("Worker:NativeProcessingQualified", false) ||
+              configuration.GetValue("Worker:RelatedDrawingsQualified", false))).ToString();
+        start.Environment["MODELRYX_NX_SAVED_VIEWS_ENABLED"] =
+            (configuration.GetValue("Worker:SavedViewsEnabled", false) &&
+             (!configuration.GetValue("Worker:NativeProcessingQualified", false) ||
+              configuration.GetValue("Worker:SavedViewsQualified", false))).ToString();
+        if (graphical)
+        {
+            // NX supplies its own bindings in-process and rejects copied NXOpen DLLs beside an extension.
+            var hostDirectory = Path.Combine(workspace, "graphics-host");
+            Directory.CreateDirectory(hostDirectory);
+            foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(Path.GetFullPath(executable))!, "Modelryx.NX.*"))
+                if (Path.GetExtension(file) == ".dll" || file.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase) ||
+                    file.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase))
+                    File.Copy(file, Path.Combine(hostDirectory, Path.GetFileName(file)), false);
+            start.ArgumentList.Add("-nx");
+            start.Environment["USER_STARTUP"] = Path.Combine(hostDirectory, Path.GetFileName(Path.ChangeExtension(executable, ".dll")));
+            start.Environment["MODELRYX_NX_GRAPHICAL_REQUEST"] = Path.GetFullPath(requestPath);
+            start.WindowStyle = ProcessWindowStyle.Hidden;
+        }
+        else { start.ArgumentList.Add("--request"); start.ArgumentList.Add(requestPath); }
+        using var executionLease = await executionGate.EnterAsync(token);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the NX adapter.");
         var stdoutTask = BoundedStreamReader.ReadAsync(process.StandardOutput, 1024 * 1024);
         var stderrTask = BoundedStreamReader.ReadAsync(process.StandardError, 4000);
         var timeout = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue("Worker:NativeTimeoutSeconds", 900)));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
-        try { await process.WaitForExitAsync(deadline.Token); }
+        try
+        {
+            if (graphical)
+            {
+                var nativeRequest = JsonSerializer.Deserialize<NxAdapterRequest>(await File.ReadAllTextAsync(requestPath, deadline.Token), JsonOptions)!;
+                var graphicalResultPath = ResolveOutput(workspace, nativeRequest.ResultPath
+                    ?? throw new InvalidDataException("Graphical NX requires an atomic result path."));
+                while (!process.HasExited && !File.Exists(graphicalResultPath)) await Task.Delay(200, deadline.Token);
+                // Startup publishes atomically after all native operations and document closes finish.
+                if (!await StopProcessAsync(process))
+                    throw new AdapterFailureException("NX_ADAPTER_TERMINATION_FAILED", "Graphical NX termination could not be confirmed.", false, "native_extraction");
+            }
+            else await process.WaitForExitAsync(deadline.Token);
+        }
         catch (OperationCanceledException)
         {
             if (!await StopProcessAsync(process))
@@ -283,7 +343,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             (result.Error is { } detail && (string.IsNullOrWhiteSpace(detail.Code) ||
                 string.IsNullOrWhiteSpace(detail.Message) || string.IsNullOrWhiteSpace(detail.Stage)))))
             throw new InvalidDataException("NX adapter returned an invalid status, version, warning, or error contract.");
-        if (process.ExitCode != 0 || result?.Status == NxAdapterStatus.Failed)
+        if ((!graphical && process.ExitCode != 0) || result is null || result.Status == NxAdapterStatus.Failed)
         {
             var error = result?.Error;
             throw new AdapterFailureException(error?.Code ?? "NX_ADAPTER_FAILED", error?.Message ?? (string.IsNullOrWhiteSpace(stderr) ? "NX adapter failed without a diagnostic." : stderr), error?.Retryable ?? false, error?.Stage ?? "native_extraction");
@@ -315,6 +375,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var output = Path.Combine(jobDirectory, "output");
         PrepareEmptyDirectory(output);
         await new WorkerPipeline().RunOfflineAsync(snapshot, null, output, token, request.RootPath);
+        var nativeSnapshot = JsonSerializer.Deserialize<NxSnapshot>(await File.ReadAllTextAsync(snapshot, token),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true })!;
+        licenses.Observe(nativeSnapshot.License);
         var metadataWarnings = new List<string>();
         using (var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, "part-metadata.json"), token)))
         {
@@ -335,7 +398,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         {
             ["step"] = ("model.step", "model/step"), ["parasolid"] = ("model.x_t", "application/x-parasolid"),
             ["glb"] = ("model.glb", "model/gltf-binary"), ["drawing-pdf"] = ("drawing.pdf", "application/pdf"),
-            ["component-bundle"] = ("component-geometry.zip", "application/zip")
+            ["component-bundle"] = ("component-geometry.zip", "application/zip"),
+            ["drawing-representations"] = ("drawing-representations.zip", "application/zip"),
+            ["presentation-representations"] = ("presentation-representations.zip", "application/zip")
         };
         var returnedRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var requestedRoles = request.RequestedOutputs.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -366,9 +431,16 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                 item.Role.Equals("parasolid", StringComparison.OrdinalIgnoreCase) ||
                 item.Role.Equals("glb", StringComparison.OrdinalIgnoreCase) ||
                 item.Role.Equals("drawing-pdf", StringComparison.OrdinalIgnoreCase) ||
-                item.Role.Equals("component-bundle", StringComparison.OrdinalIgnoreCase))
+                item.Role.Equals("component-bundle", StringComparison.OrdinalIgnoreCase) ||
+                item.Role.Equals("drawing-representations", StringComparison.OrdinalIgnoreCase) ||
+                item.Role.Equals("presentation-representations", StringComparison.OrdinalIgnoreCase))
                 NxDerivedArtifactValidator.ValidateDerivedProvenance(item.Role, item.Provenance);
             ValidateNativeOutput(item.Role.ToLowerInvariant(), source);
+            if (item.Role.ToLowerInvariant() is "drawing-representations" or "presentation-representations")
+            {
+                var failures = RepresentationBundleValidator.Validate(source, item.Role.ToLowerInvariant());
+                if (failures > 0) outputWarnings.Add($"Output '{item.Role}' contains {failures} failed representation exports; see its manifest.");
+            }
             }
             catch (InvalidDataException error) when (!requiredRoles.Contains(item.Role) ||
                 (item.Role.Equals("glb", StringComparison.OrdinalIgnoreCase) && requestedRoles.Contains("step")))
@@ -408,7 +480,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var fallbackProvenance = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var bundlePath = Path.Combine(output, "component-geometry.zip");
         var hasBundle = File.Exists(bundlePath);
-        if (fallbackGlb && (hasBundle || File.Exists(Path.Combine(output, "model.step"))))
+        if (fallbackGlb && (hasBundle || job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(Path.Combine(output, "model.step"))))
         {
             try
             {
@@ -477,7 +550,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             ["part-metadata"] = ("part-metadata.json", "application/json"),
             ["model-preview"] = ("model-preview.json", "application/json"),
             ["step"] = ("model.step", "model/step"), ["parasolid"] = ("model.x_t", "application/x-parasolid"),
-            ["glb"] = ("model.glb", "model/gltf-binary"), ["drawing-pdf"] = ("drawing.pdf", "application/pdf")
+            ["glb"] = ("model.glb", "model/gltf-binary"), ["drawing-pdf"] = ("drawing.pdf", "application/pdf"),
+            ["drawing-representations"] = ("drawing-representations.zip", "application/zip"),
+            ["presentation-representations"] = ("presentation-representations.zip", "application/zip")
         };
         var outputs = new List<OutputManifest>();
         var publicRoles = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
@@ -554,6 +629,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                 NxDerivedArtifactValidator.ValidatePdf(path);
                 break;
             case "parasolid": break;
+            case "drawing-representations": case "presentation-representations":
+                RepresentationBundleValidator.Validate(path, role);
+                break;
         }
     }
 

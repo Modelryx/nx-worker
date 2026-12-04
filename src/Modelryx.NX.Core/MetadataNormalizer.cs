@@ -142,6 +142,8 @@ public sealed class MetadataNormalizer
             }
         };
 
+        if (snapshot.Occurrences.Any(item => item.Bom is not null))
+            result["native"]!["bom_views"] = NxBomBuilder.Build(snapshot.Occurrences);
         if (snapshot.Topology is not null)
             result["geometry"]!["topology"] = Topology(snapshot.Topology);
         if (snapshot.License is not null)
@@ -462,6 +464,13 @@ public sealed class MetadataNormalizer
     {
         var result = new JsonObject { ["occurrence_id"] = x.Id, ["parent_occurrence_id"] = x.ParentId, ["name"] = x.Name, ["part_number"] = x.PartNumber, ["revision"] = x.Revision, ["quantity"] = 1, ["bom_structure"] = x.ReferenceOnly is null ? null : x.ReferenceOnly == true ? "REFERENCE" : "NORMAL", ["suppressed"] = x.Suppressed, ["visible"] = x.Visible, ["reference"] = x.ReferenceOnly, ["substitute"] = x.Substitute, ["configuration"] = x.Arrangement, ["reference_set"] = x.ReferenceSet, ["native_prototype_id"] = x.PrototypeId, ["dependency_status"] = DependencyStatus(x.LoadState), ["dependency_document"] = x.PrototypePath, ["dependency_external"] = false, ["material"] = x.Physical?.Material, ["mass_kg"] = x.Physical?.MassKg };
         result["description"] = x.Description;
+        if (x.Bom is { } bom)
+        {
+            if (bom.QuantityType == "Integer" && bom.Quantity is >= 0 and <= int.MaxValue && bom.Quantity == Math.Truncate(bom.Quantity.Value))
+                result["quantity"] = (int)bom.Quantity.Value;
+            if (bom.Structure is not null) result["bom_structure"] = bom.Structure;
+            if (bom.Excluded is not null) result["excluded"] = bom.Excluded;
+        }
         if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;
         if (x.SiblingOrder is not null) result["occurrence_order"] = x.SiblingOrder;
         if (!string.IsNullOrWhiteSpace(x.RepresentationMode)) result["representation_mode"] = x.RepresentationMode;
@@ -478,6 +487,9 @@ public sealed class MetadataNormalizer
         result["substitute"] = x.Substitute;
         result["prototype_attributes"] = new JsonArray((x.PrototypeAttributes ?? []).Select(Attribute).ToArray());
         if (x.OwnPhysical is not null) result["own_physical"] = NativePhysical(x.OwnPhysical);
+        if (x.Bom is not null) result["bom"] = System.Text.Json.JsonSerializer.SerializeToNode(x.Bom,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        if (x.Color is not null) result["color"] = new JsonArray(x.Color.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
         if (x.HasOwnGeometry) result["has_own_geometry"] = true;
         if (x.SiblingOrder is not null) result["sibling_order"] = x.SiblingOrder;
         if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;

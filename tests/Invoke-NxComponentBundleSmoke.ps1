@@ -1,13 +1,14 @@
 [CmdletBinding()]
 param(
     [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
-    [string]$Dotnet = ''
+    [string]$Dotnet = '',
+    [string]$BuildConfiguration = 'Release'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = Split-Path $PSScriptRoot -Parent
 if (!$Dotnet) { $Dotnet = (Get-Command dotnet -CommandType Application).Source }
-$adapter = Join-Path $repo 'src\Modelryx.NX.Adapter\bin\Release\net8.0\Modelryx.NX.Adapter.exe'
+$adapter = Join-Path $repo "src\Modelryx.NX.Adapter\bin\$BuildConfiguration\net8.0\Modelryx.NX.Adapter.exe"
 $preprocessor = Join-Path $repo 'src\Modelryx.NX.Preprocessor\bin\Release\net8.0\Modelryx.NX.Preprocessor.dll'
 $samples = Join-Path $NxDirectory 'UGOPEN\SampleNXOpenApplications\Java\parts'
 $run = Join-Path $repo ('artifacts\component-bundle-' + [guid]::NewGuid().ToString('N'))
@@ -47,7 +48,7 @@ try {
         contractVersion='1.0'; jobId=$id; workspacePath=$workspace
         rootPath=('source/' + $packageInfo.root_logical_path)
         snapshotPath='adapter/nx.snapshot.json'; outputDirectory='adapter/output'
-        requestedOutputs=@('native-snapshot','component-bundle'); readOnly=$true
+        requestedOutputs=@('native-snapshot','component-bundle','step'); readOnly=$true
     }
     $requestPath = Join-Path $workspace 'request.json'
     [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json -Depth 10))
@@ -72,6 +73,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $run 'adapter-stderr.log'), $stderr.GetAwaiter().GetResult())
     $result = $resultText | ConvertFrom-Json
     Assert ($process.ExitCode -eq 0) 'adapter process succeeded'
+    Assert (@($result.outputs | Where-Object role -eq 'step').Count -eq 1) ('whole-assembly STEP exists: ' + ($result.warnings -join ' '))
     $bundleOutput = @($result.outputs | Where-Object role -eq 'component-bundle')
     Assert ($bundleOutput.Count -eq 1) ('component bundle exists: ' + ($result.warnings -join ' '))
     $bundle = Join-Path $workspace $bundleOutput[0].relativePath
@@ -89,6 +91,7 @@ try {
             Assert ($component.partId -and $component.occurrenceId -and $component.nodeType -eq 'part') 'converter identities match native evidence'
             $native = @($snapshot.occurrences | Where-Object id -eq $component.occurrenceId)
             Assert ($native.Count -eq 1 -and $native[0].prototype_id -eq $component.partId) 'bundle identity is exactly the corresponding native placement/prototype'
+            Assert ($native[0].bom -and $native[0].color -and @($component.color).Count -eq 4) 'native BOM and occurrence appearance are retained'
         }
         foreach ($file in @($manifest.components.file | Select-Object -Unique)) {
             $reader = New-Object IO.StreamReader ($archive.GetEntry($file).Open())

@@ -59,6 +59,19 @@ if (args.Length == 1 && args[0] == "--probe")
     }, json));
     return 0;
 }
+if (args.Length == 2 && args[0] == "--license-probe")
+{
+    try
+    {
+        if (!nativeAttemptEnabled) throw new InvalidOperationException("NX native runtime is unavailable for licensing verification.");
+        var evidence = NxOpenLicenseProbe.Read();
+        var result = Path.GetFullPath(args[1]);
+        if (File.Exists(result)) throw new IOException("License probe output already exists.");
+        File.WriteAllText(result, JsonSerializer.Serialize(evidence, json));
+        return 0;
+    }
+    catch (Exception error) { Console.Error.WriteLine(error.Message); return 3; }
+}
 if (args.Length != 2 || args[0] != "--request")
 {
     Console.Error.WriteLine("Usage: Modelryx.NX.Adapter --probe | --request <adapter-request.json>");

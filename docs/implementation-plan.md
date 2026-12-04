@@ -1958,3 +1958,64 @@ geometry, broad drawing/PMI corpus coverage and production enablement remain sep
 - Verified Preprocessor and API release builds. The API starts, but native processing remains
   intentionally unavailable because the NXOpen adapter and job processor do not yet exist.
 
+
+## 2026-12-03 - AutoCAD/Inventor worker parity
+
+Implementation follows the reviewed priority order. Production qualification flags remain disabled.
+
+- [x] Add separately qualified production assembly-bundle GLB routing and capability advertisement.
+- [x] Persist actual NX license evidence, invalidate stale/changed/failed requirements, and refresh it
+  with a bounded disposable native probe sharing the extraction execution gate.
+- [x] Retain native component quantity type/value/unit, as-required text, non-geometric state and
+  family criteria; add explicitly occurrence-derived structured/parts-only evidence.
+- [x] Implement drawing/master-model/interpart dependency discovery and exact isolated reopen checks.
+- [x] Implement qualified public STEP advertisement and whole-assembly STEP export.
+- [x] Implement native point/curve GLB export in meters through the existing GLB publication role.
+- [x] Implement bounded related-drawing PDF bundles and manifest failure reporting.
+- [x] Preserve per-occurrence colors while sharing prototype STEP geometry.
+- [x] Implement saved/exploded-view image bundle export and the generic saved-views-v1 server contract.
+- [x] Verify saved-view image rendering and automatic graphical startup on the installed NX2506 host.
+  Seven native cameras and API artifact publication passed; production advertising stays off.
+- [x] Verify a generated two-placement native exploded assembly and its API/server bundle validation.
+- [ ] Qualify complex exploded views and the graphical deployment account against broader production corpora.
+- [ ] Qualify specialized native reference/substitute/family policies, full real-converter production
+  assembly routing, and broader production corpora. These are not certified by SDK-free fixtures.
+
+Verification: SDK-free core/API regressions passed; NX2506 native adapter/preprocessor builds passed.
+Native toycar export retained eight placements, three shared STEP prototypes, BOM and color evidence.
+Metric/inch reference-only GLBs and a related drawing PDF were exported from generated sources.
+Focused dependency-free checks exercised the actual server saved-view bundle policy and invalid
+PNG/inventory/contract rejection. The full server pytest suite was unavailable (pytest is absent).
+See README for the new qualification flags and tests/Invoke-NxParitySmoke.ps1 for native checks.
+
+## 2026-12-04 - Automatic graphical worker transport
+
+- Implemented a job-owned graphical NX process using USER_STARTUP and Startup(), with only Modelryx
+  assemblies staged beside the extension. Installed NX bindings are resolved in the NX process.
+- Graphical processing uses the existing native execution gate, timeout/cancellation controls,
+  isolated diagnostics and atomic result file; owned process termination precedes publication.
+- Saved-view advertising requires independent graphical and saved-view qualification flags.
+  Default production flags remain disabled. Interactive desktop account qualification is required.
+- Installed NX2506 exported all seven native saved views automatically with zero export failures.
+  The source hash stayed unchanged; the isometric PNG was visually inspected. The generated fixture
+  prepares its cameras before hashing; the exporter retains the source's actual saved cameras.
+- Real native artifacts passed API normalization, required-output and digest validation. Core/API
+  regressions and focused actual-server bundle contract checks passed. Broader exploded-view and
+  production-corpus qualification remain open.
+- Evidence: artifacts/saved-view-graphical-28136e93e84d49659ac3f05ff0786ff8/.
+
+
+### 2026-12-04 - Native exploded assembly follow-up
+
+The graphical check now accepts -ExplodedAssembly. It generates a two-placement assembly with a
+native displaced-component explosion, exports seven saved views plus that explosion, and verifies
+all source .prt hashes. The installed NX2506 run passed eight views and zero export failures.
+The exploded PNG was visually inspected; API normalization/publication and the actual server bundle
+validator accepted the real eight-view ZIP. The API evidence reader now uses the snapshot's native
+document kind for both part and assembly checks. Final API build: zero warnings and errors.
+
+Evidence: artifacts/saved-view-graphical-93aaa3c1ffa241f39a1d57486dcc3d67/.
+API publication evidence: publication-07bc0f591ad4466896e8b08fa18bf7bd/ within that directory.
+This verifies a generated explosion on this host. Complex assemblies, multiple explosions,
+production desktop accounts and broader production corpora still require qualification. All
+production enablement and qualification defaults remain false.
