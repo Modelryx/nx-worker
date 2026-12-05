@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
+    [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$Dotnet = '',
     [string]$BuildConfiguration = 'Release'
 )

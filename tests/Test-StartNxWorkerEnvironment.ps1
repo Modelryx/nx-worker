@@ -45,7 +45,7 @@ try {
         'UNRELATED_SECRET=not-imported',
         'MODELRYX_INTERNAL_WORKER_KEY="from-root-env"'
     )
-    $nx = Join-Path $testRoot 'NX2506'
+    $nx = Join-Path $testRoot 'NX'
     foreach ($relative in @('NXBIN\managed_core\NXOpen.dll', 'NXBIN\managed_core\NXOpen.UF.dll', 'NXBIN\libufun.dll')) {
         $path = Join-Path $nx $relative
         New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null

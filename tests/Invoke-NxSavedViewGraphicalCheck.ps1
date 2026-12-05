@@ -1,4 +1,4 @@
-param([string]$NxDirectory='C:/Program Files/Siemens/NX2506', [string]$BuildConfiguration='Parity', [switch]$ExplodedAssembly)
+param([string]$NxDirectory='C:/Program Files/Siemens/NX', [string]$BuildConfiguration='Parity', [switch]$ExplodedAssembly)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $workspace=Join-Path $repo ('artifacts/saved-view-graphical-' + [guid]::NewGuid().ToString('N'))

@@ -164,7 +164,7 @@ static void ConfigureLocalNxRuntime()
 {
     var nx = Environment.GetEnvironmentVariable("UGII_BASE_DIR");
     if (string.IsNullOrWhiteSpace(nx))
-        nx = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Siemens", "NX2506");
+        nx = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Siemens", "NX");
     var nxBin = Path.Combine(nx, "NXBIN");
     if (!File.Exists(Path.Combine(nxBin, "libufun.dll")))
         throw new InvalidOperationException("Set UGII_BASE_DIR to the installed Siemens NX directory.");

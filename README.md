@@ -14,7 +14,7 @@ Standalone Siemens NX worker for Modelryx. Native file extraction requires a lic
 - **Metadata Extraction**: Extract part metadata, drawings, and component relationships
 - **Quality Reporting**: Detailed quality and diagnostic information for all processing results
 
-**⚠️ Note**: Native NX processing requires a licensed Siemens NX 2506 installation. SDK-free components work independently.
+**⚠️ Note**: Native NX processing requires a licensed Siemens NX installation. SDK-free components work independently.
 
 ## Quick Start
 
@@ -22,7 +22,7 @@ Standalone Siemens NX worker for Modelryx. Native file extraction requires a lic
 
 - .NET 8.0 SDK or later
 - PowerShell 5.1 or later (for scripts)
-- Siemens NX 2506 (optional, for native adapter features)
+- Siemens NX (optional, for native adapter features)
 
 ### Build
 
@@ -125,7 +125,7 @@ Update the Modelryx server with the saved-view bundle contract before advertisin
 On the user's Windows machine, install Siemens NX and the Modelryx Local CAD Agent, then run:
 
 ```powershell
-dotnet build src/Modelryx.NX.Preprocessor -c Release '-p:NxOpenDirectory=C:/Program Files/Siemens/NX2506/NXBIN/managed_core'
+dotnet build src/Modelryx.NX.Preprocessor -c Release 
 .\scripts\register-preprocessor.ps1 -WorkerId nx
 ```
 

@@ -18,7 +18,7 @@ geometry and explicit reference/substitute evidence; unavailable modes never bec
 
 The SDK-free core/API suites and server schema checks cover this change. NXOpen assemblies and a
 licensed NX runtime are absent from the current execution environment. These new native getters
-still require conditional compilation and fixture qualification on the NX2506 host. Production
+still require conditional compilation and fixture qualification on the NX host. Production
 qualification gates are unchanged.
 
 Run the SDK-free core suite with `MODELRYX_NX_PROPERTY_EVIDENCE` pointing to a temporary directory,

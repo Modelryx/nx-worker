@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$FixtureDirectory,
-    [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
+    [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$BuildConfiguration = 'Enhancement',
     [string]$RuntimeDirectory = ''
 )

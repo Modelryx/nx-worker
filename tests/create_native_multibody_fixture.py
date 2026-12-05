@@ -9,7 +9,6 @@ directory = Path(os.environ["MODELRYX_NX_TEST_FIXTURE_DIRECTORY"]).resolve()
 directory.mkdir(parents=True, exist_ok=True)
 session = NXOpen.Session.GetSession()
 uf = NXOpen.UF.UFSession.GetUFSession()
-# NX2506's Python UF wrapper omits SetBodyDensity. Use the installed C API;
 # uf_defs.h defines tag_t as unsigned int; uf_modl_types.h defines kg/m units as 4.
 native_uf = ctypes.CDLL(str(Path(os.environ["UGII_BASE_DIR"]) / "NXBIN" / "libufun.dll"))
 set_density = native_uf.UF_MODL_set_body_density

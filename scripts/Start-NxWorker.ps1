@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
+    [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$Dotnet = '',
     [string]$ApiKey = '',
     [string]$EnvironmentFile = '',
@@ -104,7 +104,7 @@ if ($Build) {
 }
 foreach ($path in @($adapter, $api)) {
     if (-not (Test-Path -LiteralPath $path)) {
-        throw "Worker binary is missing: $path. Run with -Build on this NX2506 host."
+        throw "Worker binary is missing: $path. Run with -Build on this NX host."
     }
 }
 

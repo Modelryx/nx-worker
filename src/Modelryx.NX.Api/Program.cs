@@ -134,7 +134,7 @@ app.MapGet("/api/v1/capabilities", () =>
             capabilities = NativeCapabilities.DevelopmentFeatures(DevelopmentCapabilitiesAvailable(),
                 builder.Configuration.GetValue("Worker:DrawingProcessingEnabled", false)),
             detail = DevelopmentCapabilitiesAvailable()
-                ? "Development-only NX2506 extraction; /ready remains unavailable and production routing is disabled."
+                ? "Development-only NX extraction; /ready remains unavailable and production routing is disabled."
                 : "Development-only capabilities require an enabled adapter, job processor, and AllowUnqualifiedAdapter with production qualification disabled."
         },
         nativeGlb = new

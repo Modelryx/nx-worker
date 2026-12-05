@@ -1,5 +1,5 @@
 param(
-    [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
+    [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$Dotnet = '',
     [string]$BuildConfiguration = 'Release',
     [int]$Port = 5187,
@@ -539,11 +539,11 @@ try {
             Assert ($glb[0].provenance.source_role -eq 'authoritative-native' -and
                 $glb[0].provenance.generator -eq 'siemens-nxopen-extended-reality' -and
                 $glb[0].provenance.license_feature -eq 'nx_xr') 'direct GLB carries native provenance and feature evidence'
-            $checks.Add('NX2506 direct GLB probe succeeded; output and nx_xr provenance were validated')
+            $checks.Add('NX direct GLB probe succeeded; output and nx_xr provenance were validated')
             $glbResults += [pscustomobject]@{iteration=$iteration; jobId=$id; directGlb=$true; sha256=$downloadHash; size=$bytes.Length; stepPresent=$true}
         } else {
             Assert ($job.state -eq 'Partial' -and @($job.result.warnings | Where-Object { $_ -match 'glb|GLB' }).Count -gt 0) 'unavailable direct GLB remains a partial result with a diagnostic'
-            $checks.Add('NX2506 direct GLB probe was unavailable; validated native STEP fallback remains available')
+            $checks.Add('NX direct GLB probe was unavailable; validated native STEP fallback remains available')
             $glbResults += [pscustomobject]@{iteration=$iteration; jobId=$id; directGlb=$false; sha256=$null; size=$null; stepPresent=$true}
         }
         $glbResults | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $run 'direct-glb-repetitions.json')
@@ -553,7 +553,7 @@ try {
             $available = @($glbResults | Where-Object directGlb)
             if ($available.Count -eq $DirectGlbRepeats) {
                 Assert (@($available.sha256 | Select-Object -Unique).Count -eq 1) 'repeated direct GLB exports are byte-identical for the pinned fixture'
-                $checks.Add("$DirectGlbRepeats sequential NX2506 GLB exports are byte-identical with verified download hashes")
+                $checks.Add("$DirectGlbRepeats sequential NX GLB exports are byte-identical with verified download hashes")
             } else {
                 Assert ($available.Count -eq 0) 'direct GLB availability is consistent across repeated jobs'
             }

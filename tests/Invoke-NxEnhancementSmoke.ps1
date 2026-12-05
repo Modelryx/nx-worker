@@ -1,5 +1,5 @@
 param(
-    [string]$NxDirectory = 'C:\Program Files\Siemens\NX2506',
+    [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$BuildConfiguration = 'Enhancement',
     [switch]$DrawingsOnly,
     [string]$Dotnet = ''

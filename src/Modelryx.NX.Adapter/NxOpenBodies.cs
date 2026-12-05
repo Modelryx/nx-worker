@@ -126,7 +126,7 @@ internal sealed partial class NxOpenSimplePartBackend
             part.UnitCollection.FindObject("Newton")
         };
         using var measurement = part.MeasureManager.NewMassProperties(units, 0.99, new IBody[] { body });
-        // NX2506 still defaults the returned evidence to the part's analysis units even
+        // NX still defaults the returned evidence to the part's analysis units even
         // when custom metric units were supplied to NewMassProperties.
         measurement.InformationUnit = MeasureBodies.AnalysisUnit.KilogramMillimeter;
         // NX returns the centroid relative to the current WCS even with metric result units.
