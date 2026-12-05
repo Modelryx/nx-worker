@@ -14,7 +14,9 @@ Standalone Siemens NX worker for Modelryx. Native file extraction requires a lic
 - **Metadata Extraction**: Extract part metadata, drawings, and component relationships
 - **Quality Reporting**: Detailed quality and diagnostic information for all processing results
 
-**⚠️ Note**: Native NX processing requires a licensed Siemens NX installation. SDK-free components work independently.
+**⚠️ Note**: Native NX processing requires a licensed Siemens NX installation.
+Native NX Open calls remain untested because a Siemens NX license is unavailable.
+SDK-free components work independently.
 
 ## Quick Start
 
