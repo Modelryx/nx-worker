@@ -14,10 +14,25 @@ internal static class PropertyCoverageChecks
         var normalizer = new MetadataNormalizer();
         Assert(NxNativeValues.LengthMillimeters(1, "inch") == 25.4 && NxNativeValues.LengthMillimeters(1, "unknown") is null,
             "unknown feature units are not guessed");
+        var native = new NativeFixture();
         object?[] usage = [null];
-        NxNativeValues.Call(new NativeFixture(), "GetUsage", usage);
-        Assert(usage[0] is string[] { Length: 1 } && NxNativeValues.Member(new NativeFixture(), "Category") as string == "Design",
+        NxNativeValues.Call(native, "GetUsage", usage);
+        Assert(usage[0] is string[] { Length: 1 } bodies && bodies[0] == "body1" &&
+               NxNativeValues.Member(native, "Category") as string == "Design",
             "version-dependent member and out-array access preserves native material usage");
+
+        object?[] scaleArguments = [3, null];
+        var scaleRead = NxNativeValues.Call(native, "GetScale", scaleArguments);
+        Assert(scaleRead is true && scaleArguments[0] is int and 3 && scaleArguments[1] is double and 1.5,
+            "reflection copies scalar out values back and keeps the original input argument");
+
+        object?[] position = [4];
+        NxNativeValues.Call(native, "Advance", position);
+        Assert(position[0] is double and 4.5, "reflection converts and updates ref arguments");
+        position[0] = null;
+        NxNativeValues.Call(native, "Advance", position);
+        Assert(position[0] is double and 0.5, "a null ref placeholder retains reflection's default value");
+
         var identity = normalizer.Normalize(source with
         {
             PartNumber = null, Revision = null, Description = null,
@@ -147,5 +162,13 @@ internal static class PropertyCoverageChecks
     {
         public string Category => "Design";
         public void GetUsage(out string[] objects) => objects = ["body1"];
+
+        public bool GetScale(double value, out double scale)
+        {
+            scale = value / 2;
+            return true;
+        }
+
+        public void Advance(ref double value) => value += 0.5;
     }
 }

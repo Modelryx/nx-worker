@@ -47,7 +47,7 @@ public static class NxNativeValues
 
     /// <summary>
     /// Invokes a matching public instance method.
-    /// Selects the best compatible overload.
+    /// Selects the best compatible overload and copies ref and out values back to the arguments.
     /// Returns null if lookup, conversion, or invocation fails.
     /// </summary>
     public static object? Call(
@@ -91,10 +91,18 @@ public static class NxNativeValues
 
             var convertedArguments = selected.Parameters
                 .Select((parameter, index) =>
-                    ConvertArgument(arguments[index], parameter.ParameterType))
+                    ConvertArgument(arguments[index], GetArgumentType(parameter.ParameterType)))
                 .ToArray();
 
-            return selected.Method.Invoke(instance, convertedArguments);
+            var result = selected.Method.Invoke(instance, convertedArguments);
+            for (var i = 0; i < selected.Parameters.Length; i++)
+            {
+                var parameter = selected.Parameters[i];
+                if (parameter.ParameterType.IsByRef && (!parameter.IsIn || parameter.IsOut))
+                    arguments[i] = convertedArguments[i];
+            }
+
+            return result;
         }
         catch
         {
@@ -128,6 +136,7 @@ public static class NxNativeValues
                 continue;
             }
 
+            parameterType = GetArgumentType(parameterType);
             var argumentType = argument.GetType();
 
             if (parameterType == argumentType)
@@ -150,6 +159,9 @@ public static class NxNativeValues
 
         return score;
     }
+
+    private static Type GetArgumentType(Type parameterType) =>
+        parameterType.IsByRef ? parameterType.GetElementType()! : parameterType;
 
     /// <summary>
     /// Checks whether an argument can be converted to the target type.
