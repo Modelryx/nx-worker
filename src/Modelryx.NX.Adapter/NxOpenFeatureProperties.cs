@@ -18,23 +18,35 @@ internal sealed partial class NxOpenSimplePartBackend
         foreach (var expression in expressions)
             NxEvidenceCapture.Optional($"feature expression '{expression.Name}'", () =>
             {
-                var item = new JsonObject { ["name"] = expression.Name, ["formula"] = expression.RightHandSide,
-                    ["unit"] = expression.Units?.Name, ["description"] = NxNativeValues.Member(expression, "Description") as string };
-                if (expression.Type.Equals("Number", StringComparison.OrdinalIgnoreCase)) item["value"] = expression.Value;
-                else if (expression.Type.Equals("Integer", StringComparison.OrdinalIgnoreCase)) item["value"] = expression.IntegerValue;
+                var item = new JsonObject { 
+                    ["name"] = expression.Name,
+                    ["formula"] = expression.RightHandSide,
+                    ["unit"] = expression.Units?.Name,
+                    ["description"] = NxNativeValues.Member(expression, "Description") as string };
+                if (expression.Type.Equals("Number", StringComparison.OrdinalIgnoreCase))
+                   item["value"] = expression.Value;
+                else if (expression.Type.Equals("Integer", StringComparison.OrdinalIgnoreCase))
+                   item["value"] = expression.IntegerValue;
                 native.Add(item);
                 return true;
             }, false, warnings);
+        
         // The public properties schema allows scalar values; retain structured expression evidence as JSON.
         properties["native_expressions_json"] = native.ToJsonString();
         var factory = feature.GetType().Name switch
         {
-            "HolePackage" => "CreateHolePackageBuilder", "Hole" => "CreateHoleBuilder",
-            "Extrude" => "CreateExtrudeBuilder", "Revolve" => "CreateRevolveBuilder",
-            "EdgeBlend" => "CreateEdgeBlendBuilder", "Chamfer" => "CreateChamferBuilder",
-            "Thread" => "CreateThreadBuilder", "PatternFeature" => "CreatePatternFeatureBuilder",
-            "Shell" => "CreateShellBuilder", _ => null
+            "HolePackage" => "CreateHolePackageBuilder",
+            "Hole" => "CreateHoleBuilder",
+            "Extrude" => "CreateExtrudeBuilder",
+            "Revolve" => "CreateRevolveBuilder",
+            "EdgeBlend" => "CreateEdgeBlendBuilder",
+            "Chamfer" => "CreateChamferBuilder",
+            "Thread" => "CreateThreadBuilder",
+            "PatternFeature" => "CreatePatternFeatureBuilder",
+            "Shell" => "CreateShellBuilder",
+            _ => null
         };
+        
         if (factory is null) return properties;
         object? builder = null;
         try
@@ -106,15 +118,46 @@ internal sealed partial class NxOpenSimplePartBackend
     // Getter-only whitelist: inspect existing features, destroy the builder, never commit or save.
     private static readonly string[] FeaturePropertyPaths =
     [
-        "GeneralSimpleHoleDiameter", "GeneralSimpleHoleDepth", "GeneralCounterboreDiameter", "GeneralCounterboreDepth",
-        "GeneralCountersinkDiameter", "GeneralCountersinkAngle", "DrillSizeDiameter", "ThreadDepth", "ThreadSize",
-        "ThreadStandard", "ThreadType", "ThreadClass", "ThreadPitch", "TapDrillDiameter", "TapDrillDepth",
-        "HoleDiameter", "HoleDepth", "Diameter", "Depth", "DepthOption", "TypeOfHole", "SizeOfHole",
-        "Pitch", "Length", "Radius", "FirstOffset", "SecondOffset", "Angle", "SymmetricOffset",
-        "Limits.StartExtend.Value", "Limits.EndExtend.Value", "Limits.StartExtend.TrimType", "Limits.EndExtend.TrimType",
-        "Thickness", "PatternService.PatternType", "PatternService.RectangularDefinition.XSpacing.NCopies",
-        "PatternService.RectangularDefinition.XSpacing.PitchDistance", "PatternService.RectangularDefinition.YSpacing.NCopies",
-        "PatternService.RectangularDefinition.YSpacing.PitchDistance", "PatternService.CircularDefinition.AngularSpacing.NCopies",
+        "GeneralSimpleHoleDiameter",
+        "GeneralSimpleHoleDepth",
+        "GeneralCounterboreDiameter",
+        "GeneralCounterboreDepth",
+        "GeneralCountersinkDiameter",
+        "GeneralCountersinkAngle",
+        "DrillSizeDiameter",
+        "ThreadDepth",
+        "ThreadSize",
+        "ThreadStandard",
+        "ThreadType",
+        "ThreadClass",
+        "ThreadPitch",
+        "TapDrillDiameter",
+        "TapDrillDepth",
+        "HoleDiameter",
+        "HoleDepth",
+        "Diameter",
+        "Depth",
+        "DepthOption",
+        "TypeOfHole",
+        "SizeOfHole",
+        "Pitch",
+        "Length",
+        "Radius",
+        "FirstOffset",
+        "SecondOffset",
+        "Angle",
+        "SymmetricOffset",
+        "Limits.StartExtend.Value",
+        "Limits.EndExtend.Value",
+        "Limits.StartExtend.TrimType",
+        "Limits.EndExtend.TrimType",
+        "Thickness",
+        "PatternService.PatternType",
+        "PatternService.RectangularDefinition.XSpacing.NCopies",
+        "PatternService.RectangularDefinition.XSpacing.PitchDistance",
+        "PatternService.RectangularDefinition.YSpacing.NCopies",
+        "PatternService.RectangularDefinition.YSpacing.PitchDistance",
+        "PatternService.CircularDefinition.AngularSpacing.NCopies",
         "PatternService.CircularDefinition.AngularSpacing.PitchAngle"
     ];
 }
