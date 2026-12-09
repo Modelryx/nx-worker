@@ -144,7 +144,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             var requestPath = Path.Combine(workspace, "adapter-request.json");
             await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(request, JsonOptions), linked.Token);
             await store.UpdateAsync(id, JobState.Extracting, 40, "starting_nx_adapter", token: linked.Token);
-            var adapterResult = await RunAdapterAsync(requestPath, id, linked.Token);
+            var adapterResult = await RunAdapterAsync(requestPath, id, linked.Token, job.Request.ExpiresAt);
             await store.UpdateAsync(id, JobState.Validating, 80, "validating_outputs", token: linked.Token);
             var result = await BuildResultAsync(job, request, adapterResult, directory, linked.Token);
             var finalState = result.Warnings.Count == 0 ? JobState.ReadyToPublish : JobState.Partial;
@@ -154,7 +154,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         catch (AdapterFailureException error)
         {
             if (error.Stage == "native_extraction") licenses.ObserveFailure(error.Message);
-            await RetryOrFailAsync(id, error.Code, error.Message, error.Retryable, error.Stage, linked.Token);
+            // A native timeout is retryable, but Modelryx owns that retry (IV-05).
+            await RetryOrFailAsync(id, error.Code, error.Message, error.Retryable, error.Stage, linked.Token,
+                retryHere: error.Retryable && (error.Code != TimeoutCode || RetryTimeouts));
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested && !hostToken.IsCancellationRequested)
         {
@@ -178,23 +180,39 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         {
             logger.LogError(error, "NX job {JobId} failed", id);
             var stage = store.Get(id)?.Stage ?? "processing";
-            await RetryOrFailAsync(id, error is InvalidDataException ? "NX_OUTPUT_INVALID" : "NX_PROCESSING_FAILED",
-                error.Message, error is IOException or TimeoutException, stage, linked.Token);
+            await RetryOrFailAsync(id, error switch
+                {
+                    InvalidDataException => "NX_OUTPUT_INVALID",
+                    TimeoutException => TimeoutCode,
+                    _ => "NX_PROCESSING_FAILED"
+                }, error.Message, error is IOException or TimeoutException, stage, linked.Token,
+                retryHere: error is IOException || error is TimeoutException && RetryTimeouts);
         }
         finally { cancellations.Complete(id); }
     }
 
-    private async Task RetryOrFailAsync(Guid id, string code, string message, bool retryable, string stage, CancellationToken attemptToken)
+    /// <summary>NX_ADAPTER_TIMEOUT: the adapter ran for the whole native timeout, or until the job expired.</summary>
+    private const string TimeoutCode = "NX_ADAPTER_TIMEOUT";
+
+    /// <summary>Worker retries of native timeouts are off by default: Modelryx owns them (IV-05).</summary>
+    private bool RetryTimeouts => configuration.GetValue("Worker:RetryTimeouts", false);
+
+    // One retry owner per failure kind (IV-05). retryable is what Modelryx sees; retryHere is whether
+    // this worker retries first. A native timeout is retryable but not retried here: a file that hung
+    // for the whole timeout usually hangs again, so the job fails and Modelryx decides.
+    private async Task RetryOrFailAsync(Guid id, string code, string message, bool retryable, string stage, CancellationToken attemptToken,
+        bool? retryHere = null)
     {
         try
         {
         var current = store.Get(id)!;
         var maxAttempts = Math.Max(1, configuration.GetValue("Worker:MaxAttempts", 3));
-        if (retryable && current.ProcessingAttempts < maxAttempts)
+        var delay = Math.Max(0, configuration.GetValue("Worker:RetryDelayMilliseconds", 2000));
+        var expiresSoon = current.Request.ExpiresAt - DateTimeOffset.UtcNow < TimeSpan.FromMilliseconds(delay) + TimeSpan.FromSeconds(30);
+        if ((retryHere ?? retryable) && current.ProcessingAttempts < maxAttempts && !expiresSoon)
         {
             await store.UpdateAsync(id, JobState.Queued, 0, "retry_scheduled", new JobError(code, message, true, stage));
             metrics.Retried();
-            var delay = Math.Max(0, configuration.GetValue("Worker:RetryDelayMilliseconds", 2000));
             try { await Task.Delay(delay, attemptToken); }
             catch (OperationCanceledException) when (attemptToken.IsCancellationRequested) { }
             return;
@@ -223,7 +241,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         return target;
     }
 
-    private async Task<NxAdapterResult> RunAdapterAsync(string requestPath, Guid expectedJobId, CancellationToken token)
+    private async Task<NxAdapterResult> RunAdapterAsync(string requestPath, Guid expectedJobId, CancellationToken token,
+        DateTimeOffset? notAfter = null)
     {
         var executable = configuration["Worker:AdapterExecutable"];
         if (string.IsNullOrWhiteSpace(executable) || !File.Exists(executable)) throw new AdapterFailureException("NX_NOT_INSTALLED", "NX adapter executable is not configured.", false, "initializing");
@@ -288,6 +307,13 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var stdoutTask = BoundedStreamReader.ReadAsync(process.StandardOutput, 1024 * 1024);
         var stderrTask = BoundedStreamReader.ReadAsync(process.StandardError, 4000);
         var timeout = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue("Worker:NativeTimeoutSeconds", 900)));
+        // Never run past the job's expiry: Modelryx has stopped waiting for it by then (IV-05).
+        var expiryBound = false;
+        if (notAfter is { } expires && expires - DateTimeOffset.UtcNow < timeout)
+        {
+            timeout = TimeSpan.FromSeconds(Math.Max(1, (expires - DateTimeOffset.UtcNow).TotalSeconds));
+            expiryBound = true;
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
         try
         {
@@ -308,8 +334,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             if (!await StopProcessAsync(process))
                 throw new AdapterFailureException("NX_ADAPTER_TERMINATION_FAILED",
                     "NX adapter termination could not be confirmed; automatic retry is disabled.", false, "native_extraction");
-            if (!token.IsCancellationRequested) throw new AdapterFailureException("NX_ADAPTER_TIMEOUT",
-                $"NX adapter timed out after {timeout.TotalSeconds:0} seconds.", true, "native_extraction");
+            if (!token.IsCancellationRequested) throw new AdapterFailureException(TimeoutCode, expiryBound
+                ? $"NX adapter stopped after {timeout.TotalSeconds:0} seconds, when the job expired."
+                : $"NX adapter timed out after {timeout.TotalSeconds:0} seconds.", true, "native_extraction");
             throw;
         }
         try { await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(deadline.Token); }
@@ -485,9 +512,21 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         {
             try
             {
-                var converted = hasBundle
-                    ? await stepWorker.ConvertComponentBundleToGlbAsync(bundlePath, Path.Combine(output, "model.glb"), token)
-                    : await stepWorker.ConvertStepToGlbAsync(Path.Combine(output, "model.step"), Path.Combine(output, "model.glb"), token);
+                // A conversion never runs past the job's expiry either (IV-05).
+                using var conversion = CancellationTokenSource.CreateLinkedTokenSource(token);
+                conversion.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(
+                    (job.Request.ExpiresAt - DateTimeOffset.UtcNow).TotalMilliseconds, 0, uint.MaxValue - 1d)));
+                bool converted;
+                try
+                {
+                    converted = hasBundle
+                        ? await stepWorker.ConvertComponentBundleToGlbAsync(bundlePath, Path.Combine(output, "model.glb"), conversion.Token)
+                        : await stepWorker.ConvertStepToGlbAsync(Path.Combine(output, "model.step"), Path.Combine(output, "model.glb"), conversion.Token);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
+                {
+                    throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.");
+                }
                 if (converted)
                     fallbackProvenance["glb"] = new Dictionary<string, string>
                     {

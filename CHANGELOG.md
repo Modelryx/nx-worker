@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Modelryx owns retries of native timeouts: an `NX_ADAPTER_TIMEOUT` job fails once as retryable
+  instead of being retried by the worker (`Worker__RetryTimeouts=true` restores worker retries).
+  Native runs and STEP-to-GLB conversions stop at the job's `expiresAt`.
+- `/ready` returns status `starting` with `Retry-After: 15` until the first license check after
+  start finishes, and `Retry-After: 60` on every other 503.
 - Per-worker keys: the launcher reads `Worker__ApiKey` and `StepWorker__ApiKey` from `.env` and
   passes the STEP key to the API; the shared `MODELRYX_INTERNAL_WORKER_KEY` is a logged fallback.
   The API warns when the STEP key equals `Worker__ApiKey`.

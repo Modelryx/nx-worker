@@ -74,13 +74,18 @@ app.Use(async (context, next) =>
 });
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", cadSystem = "siemens_nx" }));
-app.MapGet("/ready", () =>
+app.MapGet("/ready", (HttpResponse response) =>
 {
     if (CapabilitiesAvailable() && WorkerKey() is not null && licenses.Snapshot.Status == "VERIFIED")
         return Results.Ok(new { status = "ready", license = licenses.Snapshot });
     var failure = ReadinessFailure();
+    // Tell Modelryx when to look again, so it waits for a starting worker instead of failing the job
+    // (IV-06). "starting" means the worker is configured and the first license check since start is
+    // still running.
+    var starting = failure.Code.StartsWith("NX_LICENSE_", StringComparison.Ordinal) && !licenses.StartupCheckDone;
+    response.Headers.RetryAfter = (starting ? 15 : 60).ToString(System.Globalization.CultureInfo.InvariantCulture);
     return Results.Json(
-        new { status = "not_ready", reasonCode = failure.Code, reason = failure.Detail },
+        new { status = starting ? "starting" : "not_ready", reasonCode = failure.Code, reason = failure.Detail, license = licenses.Snapshot },
         statusCode: 503
     );
 });

@@ -72,6 +72,9 @@ try {
     elseif ($readiness.StatusCode -eq 503 -and $readiness.Body.status -eq 'not_ready') {
         'NOT_READY'
     }
+    elseif ($readiness.StatusCode -eq 503 -and $readiness.Body.status -eq 'starting') {
+        'STARTING'
+    }
     else {
         'UNKNOWN'
     }

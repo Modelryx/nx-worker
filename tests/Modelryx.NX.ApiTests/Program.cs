@@ -717,7 +717,9 @@ try
         ["Worker:AdapterExecutable"] = fakeAdapter,
         ["Worker:NativeTimeoutSeconds"] = "1",
         ["Worker:MaxAttempts"] = "2",
-        ["Worker:RetryDelayMilliseconds"] = "0"
+        ["Worker:RetryDelayMilliseconds"] = "0",
+        // These checks use a hanging adapter to drive the worker's own retry path.
+        ["Worker:RetryTimeouts"] = "true"
     }).Build();
     var recoveryStore = new JobStore(recoveryConfiguration);
     var recoveryIds = new List<Guid>();
@@ -749,13 +751,57 @@ try
            recoveryStore.Get(exhaustedId)?.ProcessingAttempts == 2, "recovery does not exceed configured attempt limit");
     await recoveryProcessor.StopAsync(CancellationToken.None);
 
+    // IV-05: by default a native timeout is not retried by the worker. It fails as retryable so
+    // Modelryx owns the retry, and a native run never outlives the job's expiry.
+    var ownerConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["Worker:DataDirectory"] = Path.Combine(root, "retry-owner"),
+        ["Worker:AdapterExecutable"] = fakeAdapter,
+        ["Worker:NativeTimeoutSeconds"] = "2",
+        ["Worker:MaxAttempts"] = "3",
+        ["Worker:RetryDelayMilliseconds"] = "0"
+    }).Build();
+    var ownerStore = new JobStore(ownerConfiguration);
+    var ownerQueue = new JobQueue();
+    var ownerProcessor = new JobProcessor(ownerQueue, ownerStore, new JobCancellationRegistry(), ownerConfiguration,
+        new WorkerMetrics(), NullLogger<JobProcessor>.Instance);
+    await ownerProcessor.StartAsync(CancellationToken.None);
+    try
+    {
+        var ownerTimeoutId = Guid.NewGuid();
+        await ownerStore.CreateAsync(request with { JobId = ownerTimeoutId, Configuration = new ConfigurationContract("test-timeout") },
+            new MemoryStream(bytes), CancellationToken.None);
+        await ownerQueue.EnqueueAsync(ownerTimeoutId, CancellationToken.None);
+        var ownerExpiringId = Guid.NewGuid();
+        await ownerStore.CreateAsync(request with { JobId = ownerExpiringId, Configuration = new ConfigurationContract("test-timeout"),
+            ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(6) }, new MemoryStream(bytes), CancellationToken.None);
+        var ownerDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        while (DateTimeOffset.UtcNow < ownerDeadline && ownerStore.Get(ownerTimeoutId)?.State != JobState.Failed) await Task.Delay(50);
+        var ownerTimedOut = ownerStore.Get(ownerTimeoutId)!;
+        Assert(ownerTimedOut.State == JobState.Failed && ownerTimedOut.ProcessingAttempts == 1 &&
+               ownerTimedOut.Error?.Code == "NX_ADAPTER_TIMEOUT" && ownerTimedOut.Error.Retryable,
+            $"a native timeout fails once as retryable for Modelryx, actual {ownerTimedOut.State} after {ownerTimedOut.ProcessingAttempts}: {ownerTimedOut.Error?.Code}");
+        // Raise the native timeout so only the job's expiry can stop the next run.
+        ownerConfiguration["Worker:NativeTimeoutSeconds"] = "120";
+        await ownerQueue.EnqueueAsync(ownerExpiringId, CancellationToken.None);
+        ownerDeadline = DateTimeOffset.UtcNow.AddSeconds(30);
+        while (DateTimeOffset.UtcNow < ownerDeadline && ownerStore.Get(ownerExpiringId)?.State is not (JobState.Failed or JobState.Expired))
+            await Task.Delay(50);
+        var ownerExpiring = ownerStore.Get(ownerExpiringId)!;
+        Assert(ownerExpiring.State == JobState.Failed && ownerExpiring.ProcessingAttempts == 1 &&
+               ownerExpiring.Error?.Message.Contains("when the job expired", StringComparison.Ordinal) == true,
+            $"a native run stops at the job's expiry, actual {ownerExpiring.State}: {ownerExpiring.Error?.Message}");
+    }
+    finally { await ownerProcessor.StopAsync(CancellationToken.None); }
+
     var delayConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["Worker:DataDirectory"] = Path.Combine(root, "retry-cancellation"),
         ["Worker:AdapterExecutable"] = fakeAdapter,
         ["Worker:NativeTimeoutSeconds"] = "2",
         ["Worker:MaxAttempts"] = "2",
-        ["Worker:RetryDelayMilliseconds"] = "20000"
+        ["Worker:RetryDelayMilliseconds"] = "20000",
+        ["Worker:RetryTimeouts"] = "true"
     }).Build();
     var delayStore = new JobStore(delayConfiguration);
     var delayQueue = new JobQueue();
@@ -1167,6 +1213,8 @@ try
                readinessJson?["status"]?.GetValue<string>() == "not_ready" &&
                readinessJson?["reasonCode"]?.GetValue<string>() == "NX_NATIVE_PROCESSING_UNQUALIFIED",
             "HTTP unqualified host exposes a machine-readable readiness reason");
+        Assert(readiness.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(60),
+            "an unqualified host asks Modelryx to look again in a minute");
         var probeScript = Path.Combine(Directory.GetCurrentDirectory(), "scripts",
             "Test-NxWorkerEndpoint.ps1");
         Assert(File.Exists(probeScript), "NX endpoint probe script is included in the repository");
@@ -1273,6 +1321,8 @@ try
     start.Environment["Worker__NativeProcessingQualified"] = "true";
     start.Environment["Worker__AllowUnqualifiedAdapter"] = "false";
     start.Environment["Worker__DataDirectory"] = Path.Combine(root, "qualified-http-data");
+    start.Environment["Worker__NativeLicenseFeatures"] = "nx_test_feature";
+    start.Environment["MODELRYX_FAKE_PROBE_DELAY_MS"] = "3000";
     using var qualifiedApi = Process.Start(start) ?? throw new Exception("Unable to start qualified test API.");
     var qualifiedError = qualifiedApi.StandardError.ReadToEndAsync();
     Task<string>? qualifiedOutput = null;
@@ -1290,8 +1340,22 @@ try
         qualifiedOutput = qualifiedApi.StandardOutput.ReadToEndAsync();
         using var client = new HttpClient { BaseAddress = new Uri(address!) };
         using var ready = await client.GetAsync("/ready");
+        var readyJson = JsonNode.Parse(await ready.Content.ReadAsStringAsync());
         Assert(ready.StatusCode == HttpStatusCode.ServiceUnavailable,
             "qualification alone cannot make a host ready without current required-license evidence");
+        // IV-06: while the first license check runs, /ready says starting and asks Modelryx to look again soon.
+        Assert(readyJson?["status"]?.GetValue<string>() == "starting" && ready.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(15),
+            $"a starting worker sends status starting with Retry-After 15: {readyJson}");
+        var readyDeadline = DateTimeOffset.UtcNow.AddSeconds(20);
+        HttpStatusCode probed;
+        do
+        {
+            await Task.Delay(200);
+            using var again = await client.GetAsync("/ready");
+            probed = again.StatusCode;
+        }
+        while (probed != HttpStatusCode.OK && DateTimeOffset.UtcNow < readyDeadline);
+        Assert(probed == HttpStatusCode.OK, "the finished license probe makes the qualified host ready");
         client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
         var capabilities = JsonNode.Parse(await client.GetStringAsync("/api/v1/capabilities"))!;
         Assert(capabilities["contractVersion"]!.GetValue<string>() == "1.0" &&

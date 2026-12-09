@@ -12,6 +12,11 @@ public sealed class NxLicenseMonitor(IConfiguration configuration)
     private readonly object gate = new();
     private readonly string path = Path.Combine(Path.GetFullPath(configuration["Worker:DataDirectory"] ?? "worker-data"), "license-evidence.json");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private volatile bool startupCheckDone;
+
+    /// <summary>False until the first license check since start has finished (IV-06).</summary>
+    public bool StartupCheckDone => startupCheckDone;
+    public void StartupCheckFinished() => startupCheckDone = true;
 
     public NxLicenseStatus Snapshot => Evaluate(Read(), Required(), DateTimeOffset.UtcNow,
         TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue("Worker:LicenseEvidenceMaxAgeSeconds", 86400))));

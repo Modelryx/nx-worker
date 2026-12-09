@@ -100,6 +100,17 @@ Successful extraction also refreshes evidence. Evidence persists across restarts
 after `Worker__LicenseEvidenceMaxAgeSeconds` (86400 by default). No required feature configuration
 means unverified licensing. `Worker__LicenseProbeEnabled=false` disables periodic refresh.
 
+Until the first license check after start finishes, a configured worker's `/ready` returns 503 with
+status `starting` and `Retry-After: 15`. Every other 503 has status `not_ready`, a `reasonCode`
+and `Retry-After: 60`. Modelryx waits and asks again instead of failing the job.
+
+Retries have one owner per kind of failure. The worker retries I/O errors and retryable adapter
+failures up to `Worker__MaxAttempts`. A native timeout (`NX_ADAPTER_TIMEOUT`) is retryable, but the
+worker does not retry it, because a file that hung for the whole `Worker__NativeTimeoutSeconds`
+usually hangs again; the job fails and Modelryx decides. `Worker__RetryTimeouts=true` brings back
+worker retries of timeouts. A native run or STEP-to-GLB conversion never continues past the job's
+`expiresAt`, and no retry starts when the job expires within 30 seconds.
+
 Reference-only geometry uses the standard `glb` role and meters, without requiring the XR exporter.
 Curves are sampled native paths and unrelated points remain separate. Component bundles retain
 per-occurrence RGB/RGBA colors while sharing prototype geometry. Native BOM evidence retains
