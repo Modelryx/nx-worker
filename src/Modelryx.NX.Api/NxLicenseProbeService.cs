@@ -25,6 +25,7 @@ public sealed class NxLicenseProbeService(IConfiguration configuration, NxLicens
                     { logger.LogWarning(storageError, "Could not persist NX license failure"); }
                 }
             }
+            licenses.StartupCheckFinished();
             await Task.Delay(TimeSpan.FromSeconds(Math.Max(60, configuration.GetValue("Worker:LicenseProbeSeconds", 900))), stoppingToken);
         }
     }

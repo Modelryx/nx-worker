@@ -13,6 +13,9 @@ if (args.Length == 1 && args[0] == "-nx")
 }
 if (args.Length == 2 && args[0] == "--license-probe")
 {
+    // Lets tests hold the startup probe open, to observe /ready while the worker is starting (IV-06).
+    if (int.TryParse(Environment.GetEnvironmentVariable("MODELRYX_FAKE_PROBE_DELAY_MS"), out var probeDelay))
+        await Task.Delay(probeDelay);
     var features = (Environment.GetEnvironmentVariable("MODELRYX_NX_REQUIRED_LICENSES") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
         .Select(name => new NxLicenseFeatureState(name, true, true, false)).ToArray();
     await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", features, []),
