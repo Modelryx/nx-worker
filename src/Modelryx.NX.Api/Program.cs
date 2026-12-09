@@ -29,6 +29,10 @@ if (builder.Configuration.GetValue("Worker:ProcessingEnabled", false))
     builder.Services.AddHostedService<NxLicenseProbeService>();
 }
 var app = builder.Build();
+if (string.IsNullOrWhiteSpace(builder.Configuration["Worker:ApiKey"]) &&
+    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY")))
+    app.Logger.LogWarning("Authenticating Modelryx with the legacy shared MODELRYX_INTERNAL_WORKER_KEY. " +
+        "Set Worker:ApiKey to this worker's key from the server's MODELRYX_CAD_WORKER_KEYS.");
 var store = app.Services.GetRequiredService<JobStore>();
 var licenses = app.Services.GetRequiredService<NxLicenseMonitor>();
 store.Load();
@@ -47,7 +51,7 @@ string? WorkerKey() => new[]
     builder.Configuration["Worker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY")
 }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 (string Code, string Detail) ReadinessFailure() => WorkerKey() is null
-    ? ("WORKER_KEY_NOT_CONFIGURED", "Configure the shared Modelryx worker key.")
+    ? ("WORKER_KEY_NOT_CONFIGURED", "Configure Worker:ApiKey (or the legacy MODELRYX_INTERNAL_WORKER_KEY).")
     : !AdapterAvailable()
     ? ("NX_ADAPTER_NOT_CONFIGURED", "NXOpen adapter is not configured.")
     : !ProcessingEnabled()

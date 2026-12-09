@@ -1,4 +1,5 @@
-# Verify that Start-NxWorker reads only its shared key from the repository-root .env.
+# Verify the key order of Start-NxWorker: -ApiKey, Worker__ApiKey (process, then .env), then the
+# legacy shared key (process, then .env). Unrelated .env values are not imported.
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows -and $env:OS -ne 'Windows_NT') { Write-Output 'SKIP: NX launcher checks require Windows.'; return }
 
@@ -45,6 +46,7 @@ try {
         'UNRELATED_SECRET=not-imported',
         'MODELRYX_INTERNAL_WORKER_KEY="from-root-env"'
     )
+    $envFile = Join-Path $testRoot 'nx_worker\.env'
     $nx = Join-Path $testRoot 'NX'
     foreach ($relative in @('NXBIN\managed_core\NXOpen.dll', 'NXBIN\managed_core\NXOpen.UF.dll', 'NXBIN\libufun.dll')) {
         $path = Join-Path $nx $relative
@@ -72,6 +74,9 @@ try {
     Invoke-LauncherCheck -ExpectedKey 'from-worker-env' -Label 'worker-env'
     Invoke-LauncherCheck -ExpectedKey 'from-argument' -Label 'argument' -ApiKey 'from-argument'
     [Environment]::SetEnvironmentVariable('Worker__ApiKey', $null, 'Process')
+    Add-Content -LiteralPath $envFile -Encoding UTF8 -Value 'Worker__ApiKey=from-worker-dotenv'
+    Invoke-LauncherCheck -ExpectedKey 'from-worker-dotenv' -Label 'worker-dotenv'
+    Set-Content -LiteralPath $envFile -Encoding UTF8 -Value 'MODELRYX_INTERNAL_WORKER_KEY="from-root-env"'
     $runtime = Join-Path $testRoot 'versioned-runtime'
     foreach ($relative in @('adapter\Modelryx.NX.Adapter.exe', 'api\Modelryx.NX.Api.dll')) {
         $path = Join-Path $runtime $relative

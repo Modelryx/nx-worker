@@ -67,6 +67,24 @@ static byte[] AssemblyGlb(bool omitPlacement = false)
         new float[] { 0, 0, 0, 100, 0, 0, 0, 100, 0 }.SelectMany(BitConverter.GetBytes).ToArray());
     return PackGlb(document.ToJsonString());
 }
+{
+    var previousSharedKey = Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY");
+    try
+    {
+        static IConfiguration KeySettings(string? step, string? worker) => new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["StepWorker:ApiKey"] = step, ["Worker:ApiKey"] = worker }).Build();
+        Environment.SetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY", null);
+        Assert(StepWorkerClient.StepWorkerKey(KeySettings("step-key", "worker-key")) == "step-key" &&
+               StepWorkerClient.StepWorkerKey(KeySettings(null, "worker-key")) == "worker-key" &&
+               StepWorkerClient.StepWorkerKey(KeySettings(null, null)) is null,
+            "STEP key prefers the dedicated key and keeps the single-key fallback");
+        Environment.SetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY", "shared-key");
+        Assert(StepWorkerClient.StepWorkerKey(KeySettings("step-key", "worker-key")) == "step-key" &&
+               StepWorkerClient.StepWorkerKey(KeySettings("", "worker-key")) == "shared-key",
+            "STEP key uses the legacy shared key before the worker key");
+    }
+    finally { Environment.SetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY", previousSharedKey); }
+}
 var largeText = new string('x', 9000);
 var boundedText = await BoundedStreamReader.ReadAsync(new StringReader(largeText), 5000);
 Assert(boundedText.Truncated && boundedText.Text.Length == 5000, "adapter stream is drained with bounded storage");
