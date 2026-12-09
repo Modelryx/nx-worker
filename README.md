@@ -48,10 +48,18 @@ dotnet run --project tests/Modelryx.NX.ApiTests --configuration Release
 dotnet run --project src/Modelryx.NX.Api/Modelryx.NX.Api.csproj
 ```
 
-Set `MODELRYX_INTERNAL_WORKER_KEY` (shared with the server), or override it with `Worker__ApiKey`, for authentication via `X-Modelryx-Worker-Key`. Health and readiness probes are public.
+Set `Worker__ApiKey` to this worker's key from the Modelryx server's `MODELRYX_CAD_WORKER_KEYS`
+(keyed by the URL you register, for example `http://host.docker.internal:5094`). Requests
+authenticate with `X-Modelryx-Worker-Key`; health and readiness probes are public. Set
+`StepWorker__ApiKey` to a different key, listed in the server's `MODELRYX_STEP_WORKER_CLIENT_KEYS`,
+for STEP/GLB conversion. The legacy shared `MODELRYX_INTERNAL_WORKER_KEY` is still accepted when
+`Worker__ApiKey` is empty, and is the STEP key fallback; the worker warns when the STEP key equals
+`Worker__ApiKey`.
 
 For diagnostics or native development, use `scripts/Start-NxWorker.ps1 -Build -EnableDevelopmentNativeProcessing`.
 The launcher reads the NX checkout's `.env` by default and supports `-EnvironmentFile` and `-Dotnet`.
+It listens on `http://0.0.0.0:5094` by default (5092 is the Solid Edge worker's port); override
+with `-ListenUrl`, and firewall the port from public networks.
 
 ## Register with Modelryx
 

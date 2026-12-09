@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [uri]$WorkerUrl,
-    [string]$WorkerKey = $env:MODELRYX_INTERNAL_WORKER_KEY,
+    [string]$WorkerKey = $(if ($env:Worker__ApiKey) { $env:Worker__ApiKey } else { $env:MODELRYX_INTERNAL_WORKER_KEY }),
     [ValidateRange(1, 120)]
     [int]$TimeoutSeconds = 10,
     [switch]$RequireReady
@@ -15,7 +15,7 @@ if ($WorkerUrl.Scheme -notin @('http', 'https') -or [string]::IsNullOrWhiteSpace
     throw 'WorkerUrl must be an HTTP or HTTPS URL with a host.'
 }
 if ([string]::IsNullOrWhiteSpace($WorkerKey)) {
-    throw 'WorkerKey is required. Set MODELRYX_INTERNAL_WORKER_KEY or pass -WorkerKey.'
+    throw 'WorkerKey is required. Set Worker__ApiKey (or the legacy MODELRYX_INTERNAL_WORKER_KEY), or pass -WorkerKey.'
 }
 
 $baseUrl = $WorkerUrl.AbsoluteUri.TrimEnd('/')

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Per-worker keys: the launcher reads `Worker__ApiKey` and `StepWorker__ApiKey` from `.env` and
+  passes the STEP key to the API; the shared `MODELRYX_INTERNAL_WORKER_KEY` is a logged fallback.
+  The API warns when the STEP key equals `Worker__ApiKey`.
+- The launcher's default listener moved from port 5092 (also the Solid Edge worker's) to 5094.
+  Re-register the worker URL in Modelryx if you used the default.
+
 ### Added
 - Initial Modelryx NX Worker release
 - SDK-free NX snapshot models for parts, assemblies, and drawings

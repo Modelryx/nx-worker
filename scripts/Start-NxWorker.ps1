@@ -3,9 +3,10 @@ param(
     [string]$NxDirectory = 'C:\Program Files\Siemens\NX',
     [string]$Dotnet = '',
     [string]$ApiKey = '',
+    [string]$StepWorkerApiKey = '',
     [string]$EnvironmentFile = '',
     [string]$StepWorkerUrl = '',
-    [string]$ListenUrl = 'http://0.0.0.0:5092',
+    [string]$ListenUrl = 'http://0.0.0.0:5094',
     [string]$DataDirectory = '',
     [string]$RuntimeDirectory = '',
     [string[]]$RequiredLicenseFeature = @(),
@@ -43,11 +44,16 @@ function Get-DotEnvValue([string]$Path, [string]$Name) {
 
 if ([string]::IsNullOrWhiteSpace($EnvironmentFile)) { $EnvironmentFile = Join-Path $repo '.env' }
 else { $EnvironmentFile = [IO.Path]::GetFullPath($EnvironmentFile) }
+# Dedicated keys first (process environment, then .env), then the legacy shared key.
+$usedSharedKey = $false
 if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:Worker__ApiKey }
-if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:MODELRYX_INTERNAL_WORKER_KEY }
+if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = Get-DotEnvValue $EnvironmentFile 'Worker__ApiKey' }
+if ([string]::IsNullOrWhiteSpace($ApiKey)) { $ApiKey = $env:MODELRYX_INTERNAL_WORKER_KEY; $usedSharedKey = $true }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
     $ApiKey = Get-DotEnvValue $EnvironmentFile 'MODELRYX_INTERNAL_WORKER_KEY'
 }
+if ([string]::IsNullOrWhiteSpace($StepWorkerApiKey)) { $StepWorkerApiKey = $env:StepWorker__ApiKey }
+if ([string]::IsNullOrWhiteSpace($StepWorkerApiKey)) { $StepWorkerApiKey = Get-DotEnvValue $EnvironmentFile 'StepWorker__ApiKey' }
 if ([string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $StepWorkerUrl = $env:StepWorker__ServiceUrl }
 if ([string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $StepWorkerUrl = Get-DotEnvValue $EnvironmentFile 'MODELRYX_STEP_WORKER_URL' }
 $nx = [IO.Path]::GetFullPath($NxDirectory)
@@ -68,7 +74,13 @@ foreach ($path in @(
     if (-not (Test-Path -LiteralPath $path)) { throw "Required NX worker file is missing: $path" }
 }
 if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    throw 'ApiKey is required. Set Worker__ApiKey, MODELRYX_INTERNAL_WORKER_KEY, or pass -ApiKey.'
+    throw 'ApiKey is required. Set Worker__ApiKey (or the legacy MODELRYX_INTERNAL_WORKER_KEY), or pass -ApiKey.'
+}
+if ($usedSharedKey) {
+    Write-Warning 'Using the legacy shared MODELRYX_INTERNAL_WORKER_KEY. Set Worker__ApiKey to this worker''s key in the Modelryx server''s MODELRYX_CAD_WORKER_KEYS.'
+}
+if ([string]::IsNullOrWhiteSpace($StepWorkerApiKey) -and -not [string]::IsNullOrWhiteSpace($StepWorkerUrl)) {
+    Write-Warning 'StepWorker__ApiKey is not set, so STEP conversion falls back to the shared or worker key. Give this host its own key in MODELRYX_STEP_WORKER_CLIENT_KEYS.'
 }
 if ($ListenUrl -notmatch '^https?://') { throw 'ListenUrl must begin with http:// or https://.' }
 if ($EnableDevelopmentAssemblyGlb -and !$EnableDevelopmentNativeProcessing) {
@@ -115,7 +127,7 @@ foreach ($name in @(
     'ASPNETCORE_URLS', 'Worker__ApiKey', 'Worker__DataDirectory', 'Worker__AdapterExecutable',
     'Worker__ProcessingEnabled', 'Worker__AllowUnqualifiedAdapter',
     'Worker__NativeProcessingQualified', 'Worker__NativeGlbQualified', 'Worker__NativeLicenseFeatures', 'Worker__AssemblyGlbEnabled'
-    'StepWorker__ServiceUrl', 'Worker__DrawingProcessingEnabled', 'Worker__DrawingPdfEnabled'
+    'StepWorker__ServiceUrl', 'StepWorker__ApiKey', 'Worker__DrawingProcessingEnabled', 'Worker__DrawingPdfEnabled'
 )) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 try {
@@ -127,6 +139,7 @@ try {
     $env:ASPNETCORE_URLS = $ListenUrl
     $env:Worker__ApiKey = $ApiKey
     if (-not [string]::IsNullOrWhiteSpace($StepWorkerUrl)) { $env:StepWorker__ServiceUrl = $StepWorkerUrl }
+    if (-not [string]::IsNullOrWhiteSpace($StepWorkerApiKey)) { $env:StepWorker__ApiKey = $StepWorkerApiKey }
     $env:Worker__DataDirectory = [IO.Path]::GetFullPath($DataDirectory)
     $env:Worker__AdapterExecutable = $adapter
     $env:Worker__NativeProcessingQualified = 'false'

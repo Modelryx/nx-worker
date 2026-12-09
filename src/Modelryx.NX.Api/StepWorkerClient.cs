@@ -9,8 +9,21 @@ namespace Modelryx.NX.Api;
 internal sealed record StepConversionJob([property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("state")] string State, [property: JsonPropertyName("error")] string? Error);
 
-public sealed class StepWorkerClient(HttpClient http, IConfiguration configuration)
+public sealed class StepWorkerClient(HttpClient http, IConfiguration configuration, ILogger<StepWorkerClient>? logger = null)
 {
+    private int stepKeyWarningLogged;
+
+    /// <summary>
+    /// The key this host presents to the STEP worker: StepWorker:ApiKey, then the legacy shared
+    /// MODELRYX_INTERNAL_WORKER_KEY, then Worker:ApiKey so single-key installs keep working.
+    /// </summary>
+    public static string? StepWorkerKey(IConfiguration configuration) => new[]
+    {
+        configuration["StepWorker:ApiKey"],
+        Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY"),
+        configuration["Worker:ApiKey"]
+    }.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
     public Task<bool> ConvertStepToGlbAsync(string stepPath, string outputPath, CancellationToken cancellationToken) =>
         ConvertAsync(stepPath, outputPath, "model.step", "nx-step:", false, cancellationToken);
 
@@ -22,10 +35,13 @@ public sealed class StepWorkerClient(HttpClient http, IConfiguration configurati
     {
         var serviceUrl = configuration["StepWorker:ServiceUrl"];
         if (string.IsNullOrWhiteSpace(serviceUrl)) return false;
-        var apiKey = new[] { configuration["StepWorker:ApiKey"], Environment.GetEnvironmentVariable("MODELRYX_INTERNAL_WORKER_KEY"), configuration["Worker:ApiKey"] }
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        var apiKey = StepWorkerKey(configuration);
         if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("StepWorker:ApiKey or MODELRYX_INTERNAL_WORKER_KEY is required when STEP fallback is enabled.");
+            throw new InvalidOperationException("StepWorker:ApiKey (or the legacy MODELRYX_INTERNAL_WORKER_KEY) is required when STEP fallback is enabled.");
+        if (apiKey == configuration["Worker:ApiKey"] && Interlocked.Exchange(ref stepKeyWarningLogged, 1) == 0)
+            logger?.LogWarning(
+                "StepWorker:ApiKey is the same key Modelryx uses to call this worker. Give the STEP " +
+                "worker its own key so this host's credentials cannot be reused against it.");
 
         var baseUri = new Uri(serviceUrl.TrimEnd('/') + "/");
         HttpRequestMessage CreateRequest(HttpMethod method, string path)
