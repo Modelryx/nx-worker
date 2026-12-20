@@ -68,7 +68,9 @@ public sealed class NxLicenseProbeService(IConfiguration configuration, NxLicens
             if (process.ExitCode != 0) throw new IOException("NX licensing process failed: " + diagnostics.Text);
             WorkspacePathGuard.RejectLinks(workspace, result);
             if (!File.Exists(result) || new FileInfo(result).Length > 65536) throw new InvalidDataException("NX license probe returned no bounded evidence.");
-            licenses.Observe(JsonSerializer.Deserialize<NxLicenseEvidence>(await File.ReadAllTextAsync(result, token), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+            var evidence = JsonSerializer.Deserialize<NxLicenseEvidence>(await File.ReadAllTextAsync(result, token), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            licenses.Observe(evidence);
+            licenses.RecordNxVersion(evidence?.NxVersion);
         }
         finally { if (confirmed) Directory.Delete(workspace, true); }
     }

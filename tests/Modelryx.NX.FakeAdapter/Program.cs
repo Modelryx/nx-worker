@@ -18,7 +18,7 @@ if (args.Length == 2 && args[0] == "--license-probe")
         await Task.Delay(probeDelay);
     var features = (Environment.GetEnvironmentVariable("MODELRYX_NX_REQUIRED_LICENSES") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
         .Select(name => new NxLicenseFeatureState(name, true, true, false)).ToArray();
-    await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", features, []),
+    await File.WriteAllTextAsync(args[1], JsonSerializer.Serialize(new NxLicenseEvidence("REQUIRED_FEATURES_PRESENT", features, [], "NX 2406.3000"),
         new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     return 0;
 }

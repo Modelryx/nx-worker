@@ -631,6 +631,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             .Distinct(StringComparer.Ordinal).ToArray();
         if (adapter.Status == NxAdapterStatus.Partial && warnings.Length == 0)
             warnings = ["NX adapter reported a partial result without further details."];
+        licenses.RecordNxVersion(adapter.NxVersion);
         var result = new CadJobResult("1.0", job.Id, job.Request.Attempt,
             warnings.Length == 0 ? "complete" : "partial", "siemens_nx", adapter.NxVersion,
             adapter.AdapterVersion, job.Request.Source.Sha256, job.Request.Configuration, outputs, warnings,

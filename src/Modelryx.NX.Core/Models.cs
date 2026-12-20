@@ -138,7 +138,8 @@ public sealed record NxLicenseFeatureState(
 public sealed record NxLicenseEvidence(
     string Status,
     IReadOnlyList<NxLicenseFeatureState> Features,
-    IReadOnlyList<string> ReservedFeatures);
+    IReadOnlyList<string> ReservedFeatures,
+    string? NxVersion = null);
 
 public sealed record NxSnapshot(
     string SourceFilename,

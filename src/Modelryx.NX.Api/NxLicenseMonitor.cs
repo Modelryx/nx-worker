@@ -11,6 +11,9 @@ public sealed class NxLicenseMonitor(IConfiguration configuration)
 {
     private readonly object gate = new();
     private readonly string path = Path.Combine(Path.GetFullPath(configuration["Worker:DataDirectory"] ?? "worker-data"), "license-evidence.json");
+    private readonly string versionPath = Path.Combine(Path.GetFullPath(configuration["Worker:DataDirectory"] ?? "worker-data"), "nx-version.json");
+    private string? nxVersion;
+    private bool nxVersionLoaded;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private volatile bool startupCheckDone;
 
@@ -39,6 +42,56 @@ public sealed class NxLicenseMonitor(IConfiguration configuration)
             "Required NX features were not all observed in use during native extraction.",
             verified ? now : null, now, features));
     }
+
+    /// <summary>
+    /// The NX release the last native run reported (license probe or job), kept across restarts so
+    /// Modelryx can show it in CAD server availability. Null until NX has run on this worker.
+    /// </summary>
+    public string? NxVersion
+    {
+        get
+        {
+            lock (gate)
+            {
+                if (!nxVersionLoaded)
+                {
+                    try { nxVersion = File.Exists(versionPath) ? JsonSerializer.Deserialize<NxVersionRecord>(File.ReadAllText(versionPath), JsonOptions)?.NxVersion : null; }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { nxVersion = null; }
+                    nxVersionLoaded = true;
+                }
+                return nxVersion;
+            }
+        }
+    }
+
+    public void RecordNxVersion(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return;
+        version = version.Trim();
+        if (version.Length > 80 || version == NxVersion) return;
+        lock (gate)
+        {
+            nxVersion = version;
+            nxVersionLoaded = true;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(versionPath)!);
+                File.WriteAllText(versionPath, JsonSerializer.Serialize(new NxVersionRecord(version, DateTimeOffset.UtcNow), JsonOptions));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>"Siemens NX 2406.3000" from the release NX reports; null before NX has run.</summary>
+    public static string? DisplayVersion(string? release)
+    {
+        if (string.IsNullOrWhiteSpace(release)) return null;
+        release = release.Trim();
+        var text = release.StartsWith("NX", StringComparison.OrdinalIgnoreCase) ? "Siemens " + release : "Siemens NX " + release;
+        return text.Length <= 100 ? text : text[..100];
+    }
+
+    private sealed record NxVersionRecord(string NxVersion, DateTimeOffset RecordedAt);
 
     public void ObserveFailure(string message)
     {

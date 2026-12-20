@@ -120,6 +120,8 @@ app.MapGet("/api/v1/capabilities", () =>
         cadSystem = "siemens_nx",
         workerName = "Siemens NX",
         workerVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
+        // NX release from the last native run, shown by Modelryx in CAD server availability.
+        cadVersion = NxLicenseMonitor.DisplayVersion(licenses.NxVersion),
         contractVersion = "1.0",
         adapterVersion = typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.1.0",
         contractVersions = new[] { "1.0" },

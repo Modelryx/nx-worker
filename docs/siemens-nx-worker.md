@@ -12,7 +12,9 @@ for Siemens NX. Translator and automation availability depend on the licensed in
 Register a qualified NX endpoint under **Administrator → External CAD Workers**. For a
 URL-only deployment, the Modelryx server can discover worker capabilities from
 `MODELRYX_CAD_WORKER_URL`. The worker exposes public `/health` and `/ready` probes and
-authenticates `/api/v1/capabilities` with the worker key (`Worker__ApiKey`).
+authenticates `/api/v1/capabilities` with the worker key (`Worker__ApiKey`). Capabilities include
+`cadVersion`, the NX release the last license probe or job reported (kept in
+`worker-data/nx-version.json`), which Modelryx shows in CAD server availability.
 
 Use `scripts/Test-NxWorkerEndpoint.ps1` for a read-only check from a host that can reach
 the worker. A successful probe establishes connectivity and capability reporting.
