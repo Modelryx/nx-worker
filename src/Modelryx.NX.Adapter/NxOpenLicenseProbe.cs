@@ -35,7 +35,10 @@ internal static class NxOpenLicenseProbe
         var status = features.Length == 0
             ? reserved.Length == 0 ? "NO_REQUIRED_FEATURES_CONFIGURED" : "SESSION_LICENSES_OBSERVED"
             : features.All(feature => feature.Present) ? "REQUIRED_FEATURES_PRESENT" : "REQUIRED_FEATURES_MISSING";
-        return new NxLicenseEvidence(status, features, reserved);
+        string? release;
+        try { release = session.ReleaseNumber; }
+        catch (NXException) { release = null; }
+        return new NxLicenseEvidence(status, features, reserved, string.IsNullOrWhiteSpace(release) ? null : release.Trim());
     }
 #endif
 }

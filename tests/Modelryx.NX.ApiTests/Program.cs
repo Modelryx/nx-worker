@@ -172,6 +172,12 @@ try
         "old evidence cannot certify readiness");
     licenseMonitor.ObserveFailure("NX license checkout failed");
     Assert(licenseMonitor.Snapshot.Status == "ERROR", "a later native license failure invalidates success");
+    Assert(licenseMonitor.NxVersion is null, "no NX version before NX has run");
+    licenseMonitor.RecordNxVersion("  NX 2406.3000 ");
+    Assert(new NxLicenseMonitor(licenseConfiguration).NxVersion == "NX 2406.3000", "the NX release survives restart");
+    Assert(NxLicenseMonitor.DisplayVersion("NX 2406.3000") == "Siemens NX 2406.3000" &&
+           NxLicenseMonitor.DisplayVersion("2412") == "Siemens NX 2412" && NxLicenseMonitor.DisplayVersion(null) is null,
+        "NX version display text");
     var publishMethod = typeof(JobStore).GetMethod("PublishDirectoryAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
     Task Publish(string from, string to, CancellationToken token, Action<string, string> move) =>
         (Task)publishMethod.Invoke(null, [from, to, token, move])!;
@@ -1193,6 +1199,7 @@ try
         client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
         using var capabilities = await client.GetAsync("/api/v1/capabilities");
         var capabilitiesJson = JsonNode.Parse(await capabilities.Content.ReadAsStringAsync());
+        Assert(capabilitiesJson?["cadVersion"] is null, "no CAD version is reported before NX has run");
         Assert(capabilitiesJson?["contractVersion"]?.GetValue<string>() == "1.0" &&
                capabilitiesJson?["workerName"]?.GetValue<string>() == "Siemens NX" &&
                !string.IsNullOrWhiteSpace(capabilitiesJson?["workerVersion"]?.GetValue<string>()) &&
@@ -1358,6 +1365,8 @@ try
         Assert(probed == HttpStatusCode.OK, "the finished license probe makes the qualified host ready");
         client.DefaultRequestHeaders.Add("X-Modelryx-Worker-Key", "test-worker-key");
         var capabilities = JsonNode.Parse(await client.GetStringAsync("/api/v1/capabilities"))!;
+        Assert(capabilities["cadVersion"]?.GetValue<string>() == "Siemens NX 2406.3000",
+            "capabilities report the NX release the license probe observed");
         Assert(capabilities["contractVersion"]!.GetValue<string>() == "1.0" &&
                capabilities["cadSystem"]!.GetValue<string>() == "siemens_nx" &&
                capabilities["documentKinds"]!.AsArray().Select(node => node!.GetValue<string>()).SequenceEqual(["part"]) &&
