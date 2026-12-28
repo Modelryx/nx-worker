@@ -150,9 +150,18 @@ startup, seven native saved cameras and unchanged source bytes. The batch counte
 `tests/Invoke-NxSavedViewBatchCheck.ps1`. Add `-ExplodedAssembly` to the graphical check for a
 generated two-placement assembly with a native explosion. Broader exploded-view corpora still
 require qualification.
+Add `-SelectionFixture -ExplodedAssembly` to generate native arrangement/reference-set fixtures.
+Reuse that run's `fixture` directory with `-FixtureDirectory` for `-Arrangement Modelryx_Service`,
+`-ReferenceSet Modelryx_Subset`, and `-ReferenceSet Empty`. Each capture checks the snapshot and
+image manifest selections, native occurrence participation and source hashes, and writes extracted
+PNGs under `images` plus `verified-graphical.json`. Run
+`tests/Compare-NxSavedViewGraphicalEvidence.ps1` with `-FullEvidence`, `-ArrangementEvidence`,
+`-ReferenceSetEvidence`, and `-EmptyEvidence` pointing to the four evidence directories. It verifies
+that rendered geometry changes with selection while the saved isometric camera stays unchanged.
 After a graphical check, run the API test harness with `--graphical-evidence <evidence-directory>`
-to verify the real native artifacts through API normalization, required roles and digest validation.
-Update the Modelryx server with the saved-view bundle contract before advertising that capability.
+to verify the real native artifacts through API normalization, configuration, required roles and
+digest validation. The receiving server must support the `saved-views-v1` bundle contract before
+that capability is advertised.
 
 ## Install the client preprocessor
 

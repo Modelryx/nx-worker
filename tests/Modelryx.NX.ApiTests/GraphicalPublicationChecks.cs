@@ -19,9 +19,13 @@ internal static class GraphicalPublicationChecks
         var source = Path.Combine(workspace, NxRelativePath.Normalize(native.RootPath));
         var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(source))).ToLowerInvariant();
         var snapshot = JsonSerializer.Deserialize<NxSnapshot>(await File.ReadAllTextAsync(
-            Path.Combine(workspace, NxRelativePath.Normalize(native.SnapshotPath))), options)!;
+            Path.Combine(workspace, NxRelativePath.Normalize(native.SnapshotPath))),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true })!;
+        if (snapshot.DocumentType is not ("part" or "assembly"))
+            throw new InvalidDataException("Graphical evidence must retain its native document kind.");
         var request = new CadJobRequest("1.0", native.JobId, 1, "siemens_nx", snapshot.DocumentType,
-            new SourceContract(Guid.NewGuid().ToString(), hash, new FileInfo(source).Length, native.RootPath), null,
+            new SourceContract(Guid.NewGuid().ToString(), hash, new FileInfo(source).Length, native.RootPath),
+            native.Arrangement is null && native.ReferenceSet is null ? null : new ConfigurationContract(native.Arrangement, native.ReferenceSet),
             ["native-snapshot", "part-metadata", "model-preview", "presentation-representations"], [], DateTimeOffset.UtcNow.AddMinutes(10));
         var directory = Path.Combine(workspace, "publication-" + Guid.NewGuid().ToString("N"));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -33,6 +37,8 @@ internal static class GraphicalPublicationChecks
         var method = typeof(JobProcessor).GetMethod("BuildResultAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var result = await (Task<CadJobResult>)method.Invoke(processor, [job, native, adapter, directory, CancellationToken.None])!;
         if (result.Outputs.Count != 4) throw new Exception("Native graphical publication omitted required roles.");
+        if (result.Configuration != request.Configuration)
+            throw new Exception("Native graphical publication lost the requested configuration.");
         var output = result.Outputs.Single(item => item.Role == "presentation-representations");
         var published = Path.Combine(directory, "output", "presentation-representations.zip");
         if (output.Size != new FileInfo(published).Length || output.Sha256 !=

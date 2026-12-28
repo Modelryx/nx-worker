@@ -1,5 +1,6 @@
 """Add selection fixtures only to an explicitly isolated artifact copy, never installed samples."""
 import os
+import json
 from pathlib import Path
 
 import NXOpen
@@ -40,6 +41,10 @@ try:
     saved = part.Save(NXOpen.BasePart.SaveComponents.FalseValue, NXOpen.BasePart.CloseAfterSave.FalseValue)
     if saved:
         saved.Dispose()
+    (root.parent / "selection-fixture.json").write_text(json.dumps({
+        "arrangement": service.Name, "referenceSet": refset.Name,
+        "suppressedOccurrence": children[0].Name, "includedOccurrence": children[-1].Name,
+    }), encoding="utf-8")
 finally:
     if status:
         status.Dispose()

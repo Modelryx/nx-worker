@@ -39,6 +39,11 @@ if os.environ.get("MODELRYX_NX_TEST_EXPLOSION") == "true":
     assembly_directory = directory / "assembly"
     os.environ["MODELRYX_NX_PUBLICATION_FIXTURE_DIRECTORY"] = str(assembly_directory)
     runpy.run_path(str(Path(__file__).with_name("create_native_publication_fixture.py")), run_name="__main__")
+    if os.environ.get("MODELRYX_NX_TEST_SELECTION") == "true":
+        os.environ["MODELRYX_NX_SELECTION_FIXTURE_ROOT"] = str(assembly_directory / "qualification-assembly.prt")
+        runpy.run_path(str(Path(__file__).with_name("create_native_selection_fixture.py")), run_name="__main__")
+        (directory / "selection-fixture.json").write_text(
+            (assembly_directory / "selection-fixture.json").read_text(encoding="utf-8"), encoding="utf-8")
     part, status = session.Parts.OpenBaseDisplay(str(assembly_directory / "qualification-assembly.prt"))
     if status:
         status.Dispose()
