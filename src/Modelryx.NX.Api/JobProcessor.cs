@@ -52,6 +52,14 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    private bool AssemblyStepFallbackAvailable => NativeCapabilities.AssemblyStepGlbAvailable(
+        configuration.GetValue("Worker:NativeProcessingQualified", false),
+        configuration.GetValue("Worker:AssemblyProcessingQualified", false),
+        configuration.GetValue("Worker:AssemblyStepGlbEnabled", false),
+        configuration.GetValue("Worker:AssemblyStepExportQualified", false),
+        configuration.GetValue("Worker:AssemblyStepGlbQualified", false),
+        configuration.GetValue("Worker:AllowUnqualifiedAdapter", false));
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Enqueue recovery concurrently with reading so a full bounded queue cannot stall startup.
@@ -129,6 +137,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                     configuration.GetValue("Worker:AssemblyGlbQualified", false),
                     configuration.GetValue("Worker:AllowUnqualifiedAdapter", false));
             var useStepGlbFallback = wantsGlb && (!directGlbEnabled || useComponentBundle);
+            var useAssemblyStepFallback = wantsGlb && job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
+                AssemblyStepFallbackAvailable;
             var adapterRoles = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
                 .Where(role => new[] { "native-snapshot", "step", "parasolid", "glb", "drawing-pdf", "drawing-representations", "presentation-representations" }
                     .Contains(role, StringComparer.OrdinalIgnoreCase) && (!useStepGlbFallback ||
@@ -137,6 +147,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                 // fails at runtime (for example, an nx_xr license cannot be acquired).
                 .Append(useComponentBundle ? "component-bundle" : wantsGlb &&
                     job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) ? "step" : "native-snapshot")
+                .Append(useAssemblyStepFallback ? "step" : "native-snapshot")
                 .Append("native-snapshot").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var request = new NxAdapterRequest("1.0", id, workspace,
                 Path.GetRelativePath(workspace, root), snapshotRelative, outputRelative,
@@ -509,45 +520,88 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var fallbackProvenance = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var bundlePath = Path.Combine(output, "component-geometry.zip");
         var hasBundle = File.Exists(bundlePath);
-        if (fallbackGlb && (hasBundle || job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) &&
-                File.Exists(Path.Combine(output, "model.step"))))
+        var assemblyStepFallback = job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
+            AssemblyStepFallbackAvailable;
+        var stepPath = Path.Combine(output, "model.step");
+        var hasStep = File.Exists(stepPath) && (assemblyStepFallback ||
+            job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase));
+        System.Text.Json.Nodes.JsonObject? convertedPreview = null;
+
+        async Task<System.Text.Json.Nodes.JsonObject> BindPreviewAsync(bool componentBundle, bool assemblyStep)
         {
-            try
+            var navigation = System.Text.Json.Nodes.JsonNode.Parse(
+                await File.ReadAllTextAsync(Path.Combine(output, "model-preview.json"), token))!.AsObject();
+            if (assemblyStep)
+                NxPreviewBindings.BindAssemblyStepGeometry(navigation, directPath);
+            else if (!componentBundle && job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase))
+                NxPreviewBindings.BindSinglePartStepGeometry(navigation, directPath);
+            var bound = NxPreviewBindings.Bind(navigation, directPath);
+            if (componentBundle)
             {
-                // A conversion never runs past the job's expiry either (IV-05).
-                using var conversion = CancellationTokenSource.CreateLinkedTokenSource(token);
-                conversion.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(
-                    (job.Request.ExpiresAt - DateTimeOffset.UtcNow).TotalMilliseconds, 0, uint.MaxValue - 1d)));
-                bool converted;
+                var expected = NxComponentBundleValidator.Validate(bundlePath);
+                var boundIds = bound["items"]!.AsArray().Where(item => item?["renderOccurrenceIds"] is not null)
+                    .Select(item => item!["occurrenceId"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+                if (!expected.IsSubsetOf(boundIds))
+                    throw new InvalidDataException("Converted assembly GLB omitted explicit component bindings.");
+            }
+            return bound;
+        }
+
+        if (fallbackGlb && (hasBundle || hasStep))
+        {
+            // Prefer explicitly bound components. A whole-model STEP may recover the shape,
+            // but cannot recover per-component identities and is qualified separately.
+            foreach (var componentBundle in (hasBundle ? new[] { true } : []).Concat(hasStep ? [false] : []))
+            {
+                var validatingBindings = false;
                 try
                 {
-                    converted = hasBundle
-                        ? await stepWorker.ConvertComponentBundleToGlbAsync(bundlePath, Path.Combine(output, "model.glb"), conversion.Token)
-                        : await stepWorker.ConvertStepToGlbAsync(Path.Combine(output, "model.step"), Path.Combine(output, "model.glb"), conversion.Token);
-                }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested && DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
-                {
-                    throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.");
-                }
-                if (converted)
-                    fallbackProvenance["glb"] = new Dictionary<string, string>
+                    token.ThrowIfCancellationRequested();
+                    if (DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
+                        throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.");
+                    using var conversion = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    conversion.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(
+                        (job.Request.ExpiresAt - DateTimeOffset.UtcNow).TotalMilliseconds, 0, uint.MaxValue - 1d)));
+                    var converted = componentBundle
+                        ? await stepWorker.ConvertComponentBundleToGlbAsync(bundlePath, directPath, conversion.Token)
+                        : await stepWorker.ConvertStepToGlbAsync(stepPath, directPath, conversion.Token);
+                    conversion.Token.ThrowIfCancellationRequested();
+                    if (!converted) throw new InvalidDataException(componentBundle
+                        ? "Assembly component-bundle conversion is not configured."
+                        : "Direct NX GLB is unavailable and STEP-to-GLB fallback is not configured.");
+                    validatingBindings = true;
+                    try { convertedPreview = await BindPreviewAsync(componentBundle, !componentBundle && assemblyStepFallback); }
+                    catch (InvalidDataException error) when (requiredRoles.Contains("glb"))
+                    { throw new InvalidDataException($"Required GLB occurrence bindings are invalid: {error.Message}", error); }
+                    conversion.Token.ThrowIfCancellationRequested();
+                    var provenance = new Dictionary<string, string>
                     {
-                        ["source_role"] = hasBundle ? "component-bundle" : "step",
+                        ["source_role"] = componentBundle ? "component-bundle" : "step",
                         ["generator"] = "modelryx-step-worker",
-                        ["conversion"] = hasBundle ? "component-step-to-glb" : "step-to-glb-fallback"
+                        ["conversion"] = componentBundle ? "component-step-to-glb" : assemblyStepFallback
+                            ? "assembly-step-to-glb-fallback" : "step-to-glb-fallback"
                     };
-                else
-                {
-                    var message = hasBundle ? "Assembly component-bundle conversion is not configured." :
-                        "Direct NX GLB is unavailable and STEP-to-GLB fallback is not configured.";
-                    if (requiredRoles.Contains("glb")) throw new InvalidDataException(message);
-                    outputWarnings.Add(message);
+                    if (!componentBundle && assemblyStepFallback)
+                    {
+                        provenance["binding_scope"] = "assembly-root";
+                        outputWarnings.Add("Assembly preview uses whole-assembly STEP geometry; per-component selection is unavailable.");
+                    }
+                    fallbackProvenance["glb"] = provenance;
+                    break;
                 }
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception error) when (!requiredRoles.Contains("glb"))
-            {
-                outputWarnings.Add($"Preferred GLB STEP fallback failed: {error.Message}");
+                catch (Exception error)
+                {
+                    if (File.Exists(directPath)) File.Delete(directPath);
+                    if (error is OperationCanceledException && token.IsCancellationRequested) throw;
+                    if (DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
+                        throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.", error);
+                    if (componentBundle && hasStep)
+                        outputWarnings.Add($"Assembly component preview failed; trying whole-assembly STEP fallback: {error.Message}");
+                    else if (requiredRoles.Contains("glb")) throw;
+                    else outputWarnings.Add(validatingBindings
+                        ? $"Preferred GLB occurrence bindings were rejected; navigation remains unbound: {error.Message}"
+                        : $"Preferred GLB STEP fallback failed: {error.Message}");
+                }
             }
         }
         else if (fallbackGlb && requiredRoles.Contains("glb"))
@@ -557,20 +611,9 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         if (File.Exists(publishedGlb))
         {
             var previewPath = Path.Combine(output, "model-preview.json");
-            var navigation = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(previewPath, token))!.AsObject();
             try
             {
-                if (!hasBundle && job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase))
-                    NxPreviewBindings.BindSinglePartStepGeometry(navigation, publishedGlb);
-                var bound = NxPreviewBindings.Bind(navigation, publishedGlb);
-                if (hasBundle)
-                {
-                    var expected = NxComponentBundleValidator.Validate(bundlePath);
-                    var boundIds = bound["items"]!.AsArray().Where(item => item?["renderOccurrenceIds"] is not null)
-                        .Select(item => item!["occurrenceId"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
-                    if (!expected.IsSubsetOf(boundIds))
-                        throw new InvalidDataException("Converted assembly GLB omitted explicit component bindings.");
-                }
+                var bound = convertedPreview ?? await BindPreviewAsync(false, false);
                 await File.WriteAllTextAsync(previewPath, bound.ToJsonString(JsonOptions), token);
             }
             catch (InvalidDataException error)

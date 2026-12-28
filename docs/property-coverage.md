@@ -26,6 +26,12 @@ unchanged. `nx-bom-v2` views implement explicit occurrence-derived filtering, ph
 purchased/inseparable leaves, compatible quantity merging and parent-count roll-up while retaining
 the unmodified native occurrence evidence.
 
+Promoted-body physical aggregation remains unqualified. The generated promotion fixture used by
+`tests/Invoke-NxAssemblyStepFallbackSmoke.ps1` exports and re-imports two solids totaling 12,000 mm³,
+while occurrence-based assembly physical aggregation reports 18,000 mm³ because it also counts the
+promoted root body. Whole-assembly preview fallback preserves the exported shape and does not qualify
+these physical totals. Promotion-aware participation still needs implementation and native tests.
+
 Run the SDK-free core suite with `MODELRYX_NX_PROPERTY_EVIDENCE` pointing to a temporary directory,
 then run `python -m pytest tests/test_property_metadata_contract.py`. Set `MODELRYX_SERVER_ROOT`
 to the server repository if it is not a sibling checkout named `Modelryx`. The Python test checks

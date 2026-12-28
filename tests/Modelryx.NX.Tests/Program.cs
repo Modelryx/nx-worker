@@ -1210,6 +1210,7 @@ try
         """)!.AsObject();
     bindingDocument["buffers"]![0]!["uri"] = "data:application/octet-stream;base64," + Convert.ToBase64String(
         new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }.SelectMany(BitConverter.GetBytes).ToArray());
+    AssemblyStepBindingChecks.Run(bindingNavigation, bindingDocument, root);
     JsonObject BindFixture(Action<JsonObject>? change = null)
     {
         var document = (JsonObject)bindingDocument.DeepClone();

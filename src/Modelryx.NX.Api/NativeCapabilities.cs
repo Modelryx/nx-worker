@@ -7,12 +7,13 @@ public static class NativeCapabilities
     public static Dictionary<string, string[]> PreferredOutputs(bool qualified, bool assemblyQualified = false,
         bool drawingQualified = false, bool glbQualified = false, bool drawingPdfEnabled = false,
         bool assemblyGlbQualified = false, bool stepQualified = false, bool assemblyStepQualified = false,
-        bool relatedDrawingsQualified = false, bool savedViewsQualified = false)
+        bool relatedDrawingsQualified = false, bool savedViewsQualified = false, bool assemblyStepGlbQualified = false)
     {
         var outputs = new Dictionary<string, string[]>();
         if (!qualified) return outputs;
         outputs.Add("part", (glbQualified ? new[] { "glb" } : []).Concat(stepQualified ? ["step"] : []).ToArray());
-        if (assemblyQualified) outputs.Add("assembly", (assemblyGlbQualified ? new[] { "glb", "component-geometry" } : [])
+        if (assemblyQualified) outputs.Add("assembly", (assemblyGlbQualified || assemblyStepGlbQualified ? new[] { "glb" } : [])
+            .Concat(assemblyGlbQualified ? ["component-geometry"] : [])
             .Concat(assemblyStepQualified ? ["step"] : []).ToArray());
         if (drawingQualified) outputs.Add("drawing", drawingPdfEnabled ? ["drawing-pdf"] : []);
         foreach (var kind in new[] { "part", "assembly" }.Where(outputs.ContainsKey))
@@ -29,6 +30,10 @@ public static class NativeCapabilities
     public static bool AssemblyGlbAvailable(bool nativeQualified, bool assemblyQualified,
         bool enabled, bool glbQualified, bool developmentAllowed) => enabled &&
         (nativeQualified ? assemblyQualified && glbQualified : developmentAllowed);
+
+    public static bool AssemblyStepGlbAvailable(bool nativeQualified, bool assemblyQualified,
+        bool enabled, bool stepQualified, bool fallbackQualified, bool developmentAllowed) => enabled &&
+        (nativeQualified ? assemblyQualified && stepQualified && fallbackQualified : developmentAllowed);
 
     // Development capabilities never make the host ready or alter the production capability set.
     // Assembly metadata/navigation is advertised here; optional component-bundle GLB conversion

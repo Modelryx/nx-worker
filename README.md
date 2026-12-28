@@ -81,6 +81,7 @@ capabilities. The server's `worker-sdk/README.md` and `worker-sdk/contract/opena
 | Preferred part GLB | `Worker__NativeGlbQualified=true` |
 | Preferred drawing PDF | Drawing metadata enabled and `Worker__DrawingPdfEnabled=true` |
 | Assembly GLB with occurrence selection | Assembly metadata enabled, `Worker__AssemblyGlbEnabled=true`, `Worker__AssemblyGlbQualified=true` |
+| Whole-assembly STEP preview fallback | Assembly metadata and assembly STEP qualified, `Worker__AssemblyStepGlbEnabled=true`, `Worker__AssemblyStepGlbQualified=true` |
 | Part / assembly STEP | `Worker__StepExportQualified=true` / `Worker__AssemblyStepExportQualified=true` |
 | Curve and point GLB | `Worker__ReferenceGeometryEnabled=true`, `Worker__ReferenceGeometryQualified=true` |
 | Related drawing PDFs | Drawing/PDF support enabled, `Worker__RelatedDrawingsEnabled=true`, `Worker__RelatedDrawingsQualified=true` |
@@ -90,6 +91,24 @@ capabilities. The server's `worker-sdk/README.md` and `worker-sdk/contract/opena
 Qualify each optional capability before enabling it. Generic publication requires `native-snapshot`,
 `part-metadata` and `model-preview`. NX advertises preferred exports per document kind. HTTP `/analyze`
 remains unsupported.
+
+Whole-assembly preview fallback is opt-in and requires a configured shared STEP worker. When enabled,
+the adapter also exports assembly STEP, including when promoted geometry prevents component export.
+The API tries the component bundle first, then whole-assembly STEP if component conversion fails or
+its occurrence bindings are incomplete. A whole-assembly preview binds geometry only to the assembly
+root, retains the native component tree, and reports that per-component selection is unavailable.
+Its GLB provenance uses `conversion=assembly-step-to-glb-fallback` and `binding_scope=assembly-root`.
+It never substitutes for required `component-geometry`, and internal STEP is published only when
+the caller requests it. Development testing also requires `Worker__AllowUnqualifiedAdapter=true`;
+production fallback additionally requires native, assembly and assembly STEP qualification.
+
+Run `tests/Invoke-NxAssemblyStepFallbackSmoke.ps1 -BuildConfiguration <native-build>` on a licensed
+NX host to verify native promotion rejection, whole-assembly STEP round-trip solids/volume, rejection
+of missing components and source immutability.
+The core and API test harnesses cover root-only bindings, converter failures, qualification gates,
+cancellation and expiry. Qualify the shared converter on representative complex assemblies before
+enabling the production fallback flag.
+Promotion-aware physical totals remain a separate [coverage gap](docs/property-coverage.md).
 
 `/ready` additionally requires current evidence that the exact features in the semicolon-separated
 `Worker__NativeLicenseFeatures` setting were observed checked out or reserved in an NX session.

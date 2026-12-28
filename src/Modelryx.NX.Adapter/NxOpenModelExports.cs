@@ -28,6 +28,8 @@ internal sealed partial class NxOpenSimplePartBackend
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);
             if (openedPart is not Part part || (!exportAssembly && !allowAssemblyBodies && part.ComponentAssembly.RootComponent is not null))
                 throw new NotSupportedException("STEP export is currently qualified for simple parts only.");
+            if (exportAssembly && loadStatus.NumberUnloadedParts > 0)
+                throw new NotSupportedException("Whole-assembly STEP export requires all requested components to load.");
             ValidateLoadedParts(session, paths.Workspace);
             if (exportAssembly) ApplyArrangement(part, arrangement);
             if (!exportAssembly && part.Bodies.ToArray().Length == 0)

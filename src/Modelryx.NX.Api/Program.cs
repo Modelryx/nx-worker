@@ -110,7 +110,10 @@ app.MapGet("/api/v1/capabilities", () =>
         builder.Configuration.GetValue("Worker:SavedViewsEnabled", false) && builder.Configuration.GetValue("Worker:SavedViewsQualified", false) &&
             builder.Configuration.GetValue("Worker:GraphicalProcessingEnabled", false) &&
             builder.Configuration.GetValue("Worker:GraphicalProcessingQualified", false) &&
-            File.Exists(builder.Configuration["Worker:GraphicalExecutable"]));
+            File.Exists(builder.Configuration["Worker:GraphicalExecutable"]),
+        builder.Configuration.GetValue("Worker:AssemblyStepGlbEnabled", false) &&
+            builder.Configuration.GetValue("Worker:AssemblyStepGlbQualified", false) &&
+            builder.Configuration.GetValue("Worker:AssemblyStepExportQualified", false));
     var roles = NativeCapabilities.OutputRoles(qualified, preferred.Values.SelectMany(roles => roles).Distinct());
     var outputContracts = new Dictionary<string, string>();
     if (roles.Contains("component-geometry")) outputContracts["component-geometry"] = "component-geometry-step-v1";

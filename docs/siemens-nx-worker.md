@@ -127,6 +127,15 @@ when it is based on a durable exporter identifier or a verified one-to-one mappi
 names are not sufficient. When direct GLB preserves hierarchy but renames nodes, retain the mapping
 evidence in the raw snapshot or manifest.
 
+The assembly preview implementation prefers component STEP bundles with explicit occurrence
+bindings. `Worker:AssemblyStepGlbEnabled` enables a whole-assembly STEP backup for cases such as
+promoted geometry or a converter that cannot process component bundles. Production also requires
+`AssemblyStepGlbQualified`, `AssemblyStepExportQualified` and assembly/native qualification. Whole-model
+STEP is bound only to the native assembly root; component labels or mesh order never establish
+child identities. The native navigation tree remains available, with a warning that component
+selection is unavailable. Both attempts share the job deadline, and a failed candidate GLB is deleted
+before the next attempt. Missing required component geometry still fails publication.
+
 ## Drawing strategy
 
 Export NX drawing sheets to PDF when the installed license supports it, while extracting sheet and

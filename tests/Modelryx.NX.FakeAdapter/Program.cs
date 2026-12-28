@@ -77,7 +77,7 @@ if (request.Arrangement == "test-snapshot-media")
     result = result with { Outputs = result.Outputs.Select(item => item.Role == "native-snapshot" ? item with { MediaType = "text/plain" } : item).ToArray() };
 if (request.Arrangement == "test-snapshot-provenance")
     result = result with { Outputs = result.Outputs.Select(item => item.Role == "native-snapshot" ? item with { Provenance = null } : item).ToArray() };
-if (request.Arrangement is "test-uppercase-invalid-step" or "test-invalid-preferred-step")
+if (request.Arrangement is "test-uppercase-invalid-step" or "test-invalid-preferred-step" or "test-assembly-invalid-step")
 {
     await File.WriteAllTextAsync(Path.Combine(request.WorkspacePath, "adapter", "output", "model.step"), "invalid STEP");
     result = result with { Outputs = result.Outputs.Select(item => item.Role == "step" ? item with { Role = "STEP" } : item).ToArray() };
@@ -104,7 +104,7 @@ internal sealed class FakeNxExtractionBackend : INxExtractionBackend
         new NxPhysical(1000, 600, .0078, 7800, "Steel",
             new Bounds3(new Point3(0, 0, 0), new Point3(10, 10, 10))),
         [], [new NxFeature("feature:1", "EXTRUDE(1)", "EXTRUDE", false)], [], []);
-        if (request.Arrangement == "test-assembly-bundle")
+        if (request.Arrangement?.StartsWith("test-assembly-", StringComparison.Ordinal) == true)
         {
             double[] placement = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
             var second = placement.ToArray(); second[3] = 100;
@@ -144,6 +144,8 @@ internal sealed class FakeNxExtractionBackend : INxExtractionBackend
         }
         if (request.RequestedOutputs.Contains("component-bundle", StringComparer.OrdinalIgnoreCase))
         {
+            if (request.Arrangement is "test-assembly-promoted" or "test-assembly-no-step" or "test-assembly-invalid-step")
+                throw new NxExportException("NX_EXPORT_UNAVAILABLE", "Promoted geometry cannot use prototype component export.");
             Directory.CreateDirectory(paths.OutputDirectory);
             var file = Path.Combine(paths.OutputDirectory, "component-geometry.zip");
             using (var archive = ZipFile.Open(file, ZipArchiveMode.Create))
@@ -185,6 +187,8 @@ internal sealed class FakeNxExtractionBackend : INxExtractionBackend
         }
         if (request.RequestedOutputs.Contains("step", StringComparer.OrdinalIgnoreCase))
         {
+            if (request.Arrangement == "test-assembly-no-step")
+                throw new NxExportException("NX_STEP_EXPORT_FAILED", "Assembly STEP unavailable.");
             Directory.CreateDirectory(paths.OutputDirectory);
             var step = Path.Combine(paths.OutputDirectory, "model.step");
             await File.WriteAllTextAsync(step,

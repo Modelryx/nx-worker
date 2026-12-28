@@ -15,6 +15,23 @@ public static class NxPreviewBindings
             root["nodeType"]?.GetValue<string>() != "part" ||
             root["occurrenceId"]?.GetValue<string>() != navigation["rootOccurrenceId"]?.GetValue<string>())
             throw new InvalidDataException("Single-part STEP binding requires exactly one part root.");
+        BindWholeModelStepGeometry(navigation, glbPath, root, false);
+    }
+
+    // Whole-assembly STEP preserves the selected shape, but does not guarantee component IDs.
+    // Bind only the known assembly root; retain the native children as unbound navigation.
+    public static void BindAssemblyStepGeometry(JsonObject navigation, string glbPath)
+    {
+        var rootId = navigation["rootOccurrenceId"]?.GetValue<string>();
+        var roots = (navigation["items"] as JsonArray)?.OfType<JsonObject>()
+            .Where(item => item["occurrenceId"]?.GetValue<string>() == rootId).ToArray();
+        if (roots is not { Length: 1 } || roots[0]["nodeType"]?.GetValue<string>() != "assembly")
+            throw new InvalidDataException("Assembly STEP binding requires one assembly root.");
+        BindWholeModelStepGeometry(navigation, glbPath, roots[0], true);
+    }
+
+    private static void BindWholeModelStepGeometry(JsonObject navigation, string glbPath, JsonObject root, bool assembly)
+    {
         var rootId = root["occurrenceId"]!.GetValue<string>();
         var partId = root["partId"]!.GetValue<string>();
         NxDerivedArtifactValidator.ValidateGlb(glbPath);
@@ -26,7 +43,8 @@ public static class NxPreviewBindings
         var changed = false;
         foreach (var entry in nodes)
         {
-            if (entry is not JsonObject node || node["mesh"] is null) continue;
+            if (entry is not JsonObject node) throw new InvalidDataException("GLB node must be an object.");
+            if (!assembly && node["mesh"] is null) continue;
             var extras = node["extras"] as JsonObject;
             if (node["extras"] is not null && extras is null) throw new InvalidDataException("GLB node extras must be an object.");
             if (extras is null) { extras = new JsonObject(); node["extras"] = extras; }
@@ -36,6 +54,7 @@ public static class NxPreviewBindings
             var occurrence = OptionalString(metadata["occurrenceId"]);
             if (occurrence is not null && (occurrence != rootId || OptionalString(metadata["partId"]) != partId))
                 throw new InvalidDataException("STEP GLB contains conflicting occurrence identity.");
+            if (node["mesh"] is null) continue;
             if (occurrence is null)
             {
                 metadata["partId"] = partId;
@@ -72,9 +91,10 @@ public static class NxPreviewBindings
     private static void RequireRootBinding(JsonObject navigation, string glbPath, string rootId)
     {
         var bound = Bind(navigation, glbPath);
-        if (bound["items"]?[0]?["renderOccurrenceIds"] is not JsonArray ids ||
+        var root = bound["items"]!.AsArray().Single(item => item?["occurrenceId"]?.GetValue<string>() == rootId);
+        if (root?["renderOccurrenceIds"] is not JsonArray ids ||
             !ids.Any(id => id?.GetValue<string>() == rootId))
-            throw new InvalidDataException("STEP GLB has no active mesh bound to the NX part root.");
+            throw new InvalidDataException("STEP GLB has no active mesh bound to the NX root.");
     }
 
     // Consume exporter identities only. Names, labels and JSON node positions are never identities.

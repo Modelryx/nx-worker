@@ -325,6 +325,7 @@ try
         new SourceContract("b309ba95-6dfc-46dc-a922-9ced0c22e79f", hash, bytes.Length, "root.prt"), null,
         ["native-snapshot", "part-metadata"], null, DateTimeOffset.UtcNow.AddHours(1));
     await WorkerBoundaryChecks.CheckConverterCancellationAsync(root, configuration, request, bytes);
+    await AssemblyStepFallbackChecks.RunAsync(root, configuration, stepConfiguration, request, bytes, AssemblyGlb(), AssemblyGlb(true), MinimalGlb("nx-root"));
     var defaultConfiguration = new ConfigurationBuilder().AddConfiguration(configuration)
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -1455,13 +1456,15 @@ internal sealed class GatedUploadStream(byte[] content) : MemoryStream(content)
     }
 }
 
-internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = null, string? validJobMarker = null, bool supportsComponents = true) : HttpMessageHandler
+internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = null, string? validJobMarker = null,
+    bool supportsComponents = true, byte[]? stepGlb = null, bool failComponents = false, TimeSpan? componentDelay = null) : HttpMessageHandler
 {
     private byte[]? _activeGlb;
     public List<string> Requests { get; } = [];
     public bool UsedWorkerKey { get; private set; }
     public bool UsedIdempotencyKey { get; private set; }
     public bool UsedComponentUpload { get; private set; }
+    public TaskCompletionSource ComponentStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -1476,7 +1479,12 @@ internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = nul
         {
             var submittedSource = await request.Content!.ReadAsStringAsync(cancellationToken);
             UsedComponentUpload |= submittedSource.Contains("components.zip");
-            _activeGlb = validJobMarker is null || submittedSource.Contains(validJobMarker) ? glb : conflictingGlb ?? glb;
+            var component = submittedSource.Contains("components.zip");
+            if (component) ComponentStarted.TrySetResult();
+            if (component && componentDelay is { } delay) await Task.Delay(delay, cancellationToken);
+            if (component && failComponents) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            _activeGlb = !component && stepGlb is not null ? stepGlb :
+                validJobMarker is null || submittedSource.Contains(validJobMarker) ? glb : conflictingGlb ?? glb;
             return Json("{\"id\":\"step-job\",\"state\":\"READY\",\"error\":null}");
         }
         if (request.Method == HttpMethod.Get && path == "api/v1/jobs/step-job/glb")
