@@ -35,7 +35,7 @@ public static class NxComponentBundlePlanner
         foreach (var item in ordered)
         {
             world[item.Id] = item.ParentId is null ? item.Transform : NxTransformConverter.Compose(world[item.ParentId], item.Transform);
-            visible[item.Id] = item.Visible && !item.Suppressed && (item.ParentId is null || visible[item.ParentId]);
+            visible[item.Id] = item.Visible && item.IncludedInReferenceSet && !item.Suppressed && (item.ParentId is null || visible[item.ParentId]);
             if (!visible[item.Id]) continue;
             if (item.LoadState is not ("loaded" or "resolved") || item.PrototypePath is null)
                 throw new InvalidDataException($"Visible NX occurrence '{item.Id}' has an unresolved prototype.");

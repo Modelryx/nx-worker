@@ -113,13 +113,15 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             Directory.CreateDirectory(Path.Combine(workspace, "adapter"));
             var wantsGlb = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
                 .Contains("glb", StringComparer.OrdinalIgnoreCase);
+            var wantsComponentGeometry = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
+                .Contains("component-geometry", StringComparer.OrdinalIgnoreCase);
             var directGlbEnabled = job.Request.DocumentKind.Equals("part", StringComparison.OrdinalIgnoreCase) &&
                 (configuration.GetValue("Worker:NativeGlbQualified", false) ||
                  configuration.GetValue("Worker:ReferenceGeometryEnabled", false) &&
                  (configuration.GetValue("Worker:ReferenceGeometryQualified", false) ||
                   !configuration.GetValue("Worker:NativeProcessingQualified", false) &&
                   configuration.GetValue("Worker:AllowUnqualifiedAdapter", false)));
-            var useComponentBundle = wantsGlb && job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
+            var useComponentBundle = (wantsGlb || wantsComponentGeometry) && job.Request.DocumentKind.Equals("assembly", StringComparison.OrdinalIgnoreCase) &&
                 NativeCapabilities.AssemblyGlbAvailable(
                     configuration.GetValue("Worker:NativeProcessingQualified", false),
                     configuration.GetValue("Worker:AssemblyProcessingQualified", false),
@@ -585,6 +587,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
 
         var definitions = new Dictionary<string, (string Filename, string MediaType)>(StringComparer.OrdinalIgnoreCase)
         {
+            ["component-geometry"] = ("component-meshes.zip", "application/zip"),
             ["native-snapshot"] = ("nx.snapshot.json", "application/json"),
             ["part-metadata"] = ("part-metadata.json", "application/json"),
             ["model-preview"] = ("model-preview.json", "application/json"),
@@ -596,6 +599,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
         var outputs = new List<OutputManifest>();
         var publicRoles = job.Request.RequiredOutputs.Concat(job.Request.PreferredOutputs ?? [])
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (hasBundle && publicRoles.Contains("component-geometry"))
+            NxComponentBundlePublisher.Write(bundlePath, Path.Combine(output, "component-meshes.zip"));
         var adapterProvenance = adapter.Outputs
             .GroupBy(item => item.Role, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First().Provenance, StringComparer.OrdinalIgnoreCase);
@@ -606,7 +611,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             var path = Path.Combine(output, pair.Value.Filename);
             if (!File.Exists(path)) continue;
             ValidateNativeOutput(pair.Key, path);
-            var provenance = fallbackProvenance.GetValueOrDefault(pair.Key) ?? adapterProvenance.GetValueOrDefault(pair.Key) ?? (pair.Key switch
+            var provenance = fallbackProvenance.GetValueOrDefault(pair.Key) ?? adapterProvenance.GetValueOrDefault(pair.Key) ??
+                (pair.Key == "component-geometry" ? adapterProvenance.GetValueOrDefault("component-bundle") : null) ?? (pair.Key switch
             {
                 "part-metadata" or "model-preview" => new Dictionary<string, string>
                 {
@@ -659,7 +665,7 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             case "step":
                 NxDerivedArtifactValidator.ValidateStep(path);
                 break;
-            case "component-bundle":
+            case "component-geometry": case "component-bundle":
                 NxComponentBundleValidator.Validate(path);
                 break;
             case "glb":

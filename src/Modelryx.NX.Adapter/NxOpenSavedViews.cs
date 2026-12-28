@@ -10,7 +10,7 @@ namespace Modelryx.NX.Adapter;
 
 internal sealed partial class NxOpenSimplePartBackend
 {
-    private static string ExportSavedViews(NxAdapterPaths paths, CancellationToken token)
+    private static string ExportSavedViews(NxAdapterRequest request, NxAdapterPaths paths, CancellationToken token)
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("MODELRYX_NX_SAVED_VIEWS_ENABLED"), "true", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException("Saved-view export is disabled.");
@@ -21,11 +21,17 @@ internal sealed partial class NxOpenSimplePartBackend
         var staging = Path.Combine(paths.OutputDirectory, "saved-views"); Directory.CreateDirectory(staging);
         var views = new List<object>(); var failures = new List<object>();
         BasePart? opened = null; PartLoadStatus? status = null;
+        var session = Session.GetSession();
+        var previousLoad = session.Parts.LoadOptions.ComponentsToLoad;
         try
         {
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
+            session.Parts.LoadOptions.ComponentsToLoad = LoadOptions.LoadComponents.All;
             opened = Session.GetSession().Parts.OpenBaseDisplay(paths.Root, out status);
             ValidateLoadedParts(Session.GetSession(), paths.Workspace);
             if (opened is not Part part) throw new NotSupportedException("Saved views require a modeling part.");
+            ApplyArrangement(part, request.Arrangement);
+            ApplyDisplayReferenceSet(part, request.ReferenceSet);
             Session.GetSession().ApplicationSwitchImmediate("UG_APP_MODELING");
             var work = part.ModelingViews.WorkView;
             var saved = part.ModelingViews.ToArray().Where(view => view.Tag != work.Tag).OrderBy(view => view.Name, StringComparer.Ordinal).ToArray();
@@ -74,6 +80,7 @@ internal sealed partial class NxOpenSimplePartBackend
                     var matrix = work.Matrix; var origin = work.Origin;
                     views.Add(new { file, source = Path.GetRelativePath(paths.Workspace, paths.Root).Replace('\\', '/'),
                         viewName = name, viewType = kind, scale = work.Scale,
+                        arrangement = request.Arrangement, referenceSet = request.ReferenceSet,
                         orientation = new[] { matrix.Xx, matrix.Xy, matrix.Xz, matrix.Yx, matrix.Yy, matrix.Yz, matrix.Zx, matrix.Zy, matrix.Zz },
                         origin = new[] { origin.X, origin.Y, origin.Z }, nativeUnits = part.PartUnits.ToString() });
                 }
@@ -93,8 +100,12 @@ internal sealed partial class NxOpenSimplePartBackend
         }
         finally
         {
-            status?.Dispose(); opened?.Close(BasePart.CloseWholeTree.True, BasePart.CloseModified.CloseModified, null!);
-            Directory.Delete(staging, true);
+            try { status?.Dispose(); opened?.Close(BasePart.CloseWholeTree.True, BasePart.CloseModified.CloseModified, null!); }
+            finally
+            {
+                session.Parts.LoadOptions.ComponentsToLoad = previousLoad;
+                Directory.Delete(staging, true);
+            }
         }
     }
 }

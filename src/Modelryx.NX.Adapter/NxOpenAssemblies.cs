@@ -38,10 +38,9 @@ internal sealed partial class NxOpenSimplePartBackend
         var rootPhysical = hasOwnGeometry ? NxEvidenceCapture.Optional<NxPhysical?>("assembly-owned physical evidence",
             () => ExtractBodies(part, sourceUnits, warnings,
                 SelectedReferenceSetMembers(part, activeReferenceSet)?.OfType<Body>().ToArray()).Physical, null, warnings) : null;
-        // A filtered root reference set needs separate participation evidence from display visibility.
-        var aggregate = selectedComponents is null ? NxAssemblyPhysicalProperties.Aggregate(snapshot, rootPhysical) : null;
+        var aggregate = NxAssemblyPhysicalProperties.Aggregate(snapshot, rootPhysical);
         if (aggregate is null)
-            warnings.Add("Assembly totals were omitted because geometry, load state, or reference/substitute evidence was incomplete.");
+            warnings.Add("Assembly totals were omitted because participating geometry or load evidence was incomplete.");
         return snapshot with { Physical = aggregate };
     }
 
@@ -55,10 +54,7 @@ internal sealed partial class NxOpenSimplePartBackend
         {
             cancellationToken.ThrowIfCancellationRequested();
             var child = children[index];
-            // A prototype's journal identifier can repeat across separate placements. Occurrence
-            // identity is the parent placement plus the native sibling index, not the prototype.
-            var nativeId = string.IsNullOrWhiteSpace(child.JournalIdentifier) ? child.Name : child.JournalIdentifier;
-            var id = $"{parentId ?? "nx-root"}/{index}:{nativeId}";
+            var id = NxOccurrenceIdentity.Create(parentId, child.Name, child.JournalIdentifier);
             if (!visited.Add(id))
                 throw new InvalidDataException($"NX assembly traversal encountered duplicate occurrence identity '{id}'.");
             // A broken or unloaded component can reject Prototype access. Preserve its placement
@@ -107,7 +103,7 @@ internal sealed partial class NxOpenSimplePartBackend
                         () => ExtractAttributes(loadedPart), [], warnings);
                     var prototypeUnits = loadedPart.PartUnits == BasePart.Units.Inches ? "inch" : "millimeter";
                     var physical = NxEvidenceCapture.Optional<NxPhysical?>($"prototype physical properties for '{child.Name}'",
-                        () => ExtractBodies(loadedPart, prototypeUnits, warnings,
+                        () => ExtractPrototypeBodies(loadedPart, prototypeUnits, warnings,
                             SelectedReferenceSetMembers(loadedPart, child.ReferenceSet)?.OfType<Body>().ToArray()).Physical,
                         null, warnings);
                     prototypeEvidence = new PrototypeEvidence(prototypeAttributes, physical);
@@ -152,7 +148,8 @@ internal sealed partial class NxOpenSimplePartBackend
                         ?? ownPart.Bodies.ToArray()).Length > 0,
                 LoadDiagnostic: loaded ? null : "Prototype was not readable in the reconstructed package workspace.",
                 PrototypeAttributes: prototypeEvidence?.Attributes,
-                OwnPhysical: prototypeEvidence?.Physical);
+                OwnPhysical: prototypeEvidence?.Physical,
+                IncludedInReferenceSet: selectedComponents is null || selectedComponents.Contains(child.Tag));
             evidence.Add(new NxOccurrenceEvidence(occurrence, siblingStart + index));
             if (loaded && grandchildren.Length > 0)
                 AddChildren(child, id, 0, workspace, sourceUnits, evidence, visited, warnings, cancellationToken, prototypes: prototypes);

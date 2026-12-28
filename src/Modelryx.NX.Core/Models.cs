@@ -118,7 +118,8 @@ public sealed record NxOccurrence(
     IReadOnlyList<NxAttribute>? PrototypeAttributes = null,
     NxPhysical? OwnPhysical = null,
     NxBomEvidence? Bom = null,
-    IReadOnlyList<double>? Color = null);
+    IReadOnlyList<double>? Color = null,
+    bool IncludedInReferenceSet = true);
 
 public sealed record NxDrawingSheet(
     string Id,

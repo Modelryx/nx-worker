@@ -471,6 +471,7 @@ public sealed class MetadataNormalizer
             if (bom.Structure is not null) result["bom_structure"] = bom.Structure;
             if (bom.Excluded is not null) result["excluded"] = bom.Excluded;
         }
+        if (!x.IncludedInReferenceSet) result["excluded"] = true;
         if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;
         if (x.SiblingOrder is not null) result["occurrence_order"] = x.SiblingOrder;
         if (!string.IsNullOrWhiteSpace(x.RepresentationMode)) result["representation_mode"] = x.RepresentationMode;
@@ -484,6 +485,7 @@ public sealed class MetadataNormalizer
         result["revision"] = x.Revision;
         result["description"] = x.Description;
         result["reference_only"] = x.ReferenceOnly;
+        if (!x.IncludedInReferenceSet) result["included_in_reference_set"] = false;
         result["substitute"] = x.Substitute;
         result["prototype_attributes"] = new JsonArray((x.PrototypeAttributes ?? []).Select(Attribute).ToArray());
         if (x.OwnPhysical is not null) result["own_physical"] = NativePhysical(x.OwnPhysical);

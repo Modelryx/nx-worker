@@ -12,7 +12,7 @@ public static class NativeCapabilities
         var outputs = new Dictionary<string, string[]>();
         if (!qualified) return outputs;
         outputs.Add("part", (glbQualified ? new[] { "glb" } : []).Concat(stepQualified ? ["step"] : []).ToArray());
-        if (assemblyQualified) outputs.Add("assembly", (assemblyGlbQualified ? new[] { "glb" } : [])
+        if (assemblyQualified) outputs.Add("assembly", (assemblyGlbQualified ? new[] { "glb", "component-geometry" } : [])
             .Concat(assemblyStepQualified ? ["step"] : []).ToArray());
         if (drawingQualified) outputs.Add("drawing", drawingPdfEnabled ? ["drawing-pdf"] : []);
         foreach (var kind in new[] { "part", "assembly" }.Where(outputs.ContainsKey))

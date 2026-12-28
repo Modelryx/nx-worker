@@ -115,14 +115,27 @@ Reference-only geometry uses the standard `glb` role and meters, without requiri
 Curves are sampled native paths and unrelated points remain separate. Component bundles retain
 per-occurrence RGB/RGBA colors while sharing prototype geometry. Native BOM evidence retains
 quantity type/value/unit, as-required text, non-geometric state and family selection criteria;
-structured/parts-only views are explicitly occurrence-derived, not authoritative managed BOMs.
-Specialized reference/substitute policies still require native corpus qualification.
+structured/parts-only views use the explicit `nx-bom-v2` policy: exclusions and reference-only branches
+are filtered, phantom children are promoted, purchased/inseparable assemblies remain single rows,
+and compatible prototype/configuration quantities are rolled up. Real units remain distinct and
+as-required values remain text. These are occurrence-derived views, not authoritative managed BOMs.
+Physical totals use actual loaded geometry, independently of BOM quantity overrides and optional
+reference/substitute attributes. Explicit reference-only and non-geometric branches are excluded;
+missing participating geometry still prevents a complete total. Reference-set participation is kept
+separate from display visibility. Specialized policies still require production corpus qualification.
 
-Related drawing export searches only the provided workspace/package. Include related drawing
-`.prt` files in that package; reverse-reference discovery elsewhere on the client is not provided.
+Qualified assembly component export also exposes the `component-geometry` ZIP role with
+`component-geometry-step-v1`. It retains per-occurrence transforms and shared, validated STEP files
+and can be requested without a GLB converter. Occurrence IDs use escaped instance-name paths rather
+than sibling indices; existing revisions keep their original immutable identifiers.
+
+Related drawing export searches only the provided workspace/package. The local preprocessor scans
+up to 500 sibling `.prt` candidates and includes drawing documents referencing the selected model
+graph, together with their dependencies. It does not search other client folders or Teamcenter.
 `drawing-representations` uses `related-drawing-v1`; `presentation-representations` uses
 `saved-views-v1`. Both ZIPs contain a bounded manifest and per-export failure records. Saved-view
-rendering requires a graphical NX session. The optional graphical route starts a new NX process
+rendering applies the requested arrangement and reference-set filter and requires a graphical NX
+session. The optional graphical route starts a new NX process
 with its native `USER_STARTUP` hook and the adapter's `Startup()` entry point. It stages only
 Modelryx assemblies, uses the installed NX bindings, waits for an atomic result and confirms
 termination of the owned process before publication. Timeout/cancellation still use the native
@@ -146,7 +159,8 @@ Update the Modelryx server with the saved-view bundle contract before advertisin
 On the user's Windows machine, install Siemens NX and the Modelryx Local CAD Agent, then run:
 
 ```powershell
-dotnet build src/Modelryx.NX.Preprocessor -c Release 
+$env:UGII_BASE_DIR = 'C:\Program Files\Siemens\NX2506' # Use the installed release directory.
+dotnet build src/Modelryx.NX.Preprocessor -c Release "-p:NxOpenDirectory=$env:UGII_BASE_DIR/NXBIN/managed_core"
 .\scripts\register-preprocessor.ps1 -WorkerId nx
 ```
 
@@ -158,6 +172,9 @@ The agent passes a part, assembly or drawing and an existing output directory. T
 discovers references, creates `cad-package.zip`, and returns a one-line dependency report after
 reopening the package in a fresh NX process. Missing or externally resolved references block
 acceptance. The preprocessor uses the client NX installation. It needs no worker key.
+It also writes `analysis-status.json` during discovery/reopen/extraction and `part-metadata.json`
+from the certified package copies for local duplicate-check consumers. Deploy the complete build
+directory, including the shared adapter assemblies; the Local CAD Agent's metadata UI is separate.
 The existing explicit `<root.prt> <output.zip> [dependency.prt ...]` mode is available for manual use.
 Drawing discovery includes master-model components, interpart parents and native view parents.
 An unexplained loaded document, incomplete graph or externally resolved dependency prevents

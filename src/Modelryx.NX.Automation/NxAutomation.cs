@@ -11,7 +11,10 @@ public sealed record NxDependencyAnalysis(
     string DiscoveryMethod,
     bool DiscoveryComplete,
     IReadOnlyList<string> Warnings,
-    string? DocumentType = null);
+    string? DocumentType = null)
+{
+    public IReadOnlyDictionary<string, string>? DocumentTypes { get; init; }
+}
 
 /// <summary>
 /// Native reference evidence is deliberately separate from occurrence metadata. A resolved source
@@ -124,7 +127,7 @@ public sealed class NxPreprocessingService(INxDependencyAnalyzer analyzer)
             throw new InvalidDataException("NX dependency analysis must place the declared root first.");
         return PackageBuilder.CreateExplicit(analysis.RootPath, outputPath, analysis.Files.Skip(1),
             maxFiles, maxBytes, analysis.DiscoveryMethod, analysis.DiscoveryComplete,
-            analysis.References, analysis.MissingReferences, analysis.Warnings, cancellationToken);
+            analysis.References, analysis.MissingReferences, analysis.Warnings, cancellationToken, analysis.DocumentTypes);
     }
 }
 

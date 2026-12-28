@@ -25,6 +25,7 @@ public static class NxComponentBundleValidator
             var name = NxRelativePath.Normalize(entry.FullName).Replace('\\', '/');
             total = checked(total + entry.Length);
             if (name != entry.FullName || !files.TryAdd(name, entry) || entry.Length == 0 || total > 2L * 1024 * 1024 * 1024 ||
+                ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 || (entry.ExternalAttributes & 0x400) != 0 ||
                 (name != "manifest.json" && !name.EndsWith(".step", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Component bundle inventory is invalid or exceeds its limits.");
         }
@@ -54,10 +55,30 @@ public static class NxComponentBundleValidator
                 throw new InvalidDataException("Component appearance must contain normalized finite RGB or RGBA values.");
             if (file == "manifest.json" || !files.ContainsKey(file))
                 throw new InvalidDataException("Component geometry is missing from its bundle.");
-            used.Add(file);
+            if (used.Add(file)) ValidateStepEntry(files[file]);
         }
         if (used.Count != files.Count) throw new InvalidDataException("Component bundle contains unreferenced geometry.");
         return identities;
+    }
+
+    private static void ValidateStepEntry(ZipArchiveEntry entry)
+    {
+        using var reader = new StreamReader(entry.Open());
+        var buffer = new char[8192];
+        var head = new System.Text.StringBuilder();
+        var tail = "";
+        int count;
+        while ((count = reader.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (head.Length < 1024 * 1024) head.Append(buffer, 0, Math.Min(count, 1024 * 1024 - head.Length));
+            tail += new string(buffer, 0, count);
+            if (tail.Length > 8192) tail = tail[^8192..];
+        }
+        var text = head.ToString().TrimStart('\uFEFF', ' ', '\r', '\n', '\t');
+        if (!text.StartsWith("ISO-10303-21;", StringComparison.OrdinalIgnoreCase) ||
+            !text.Contains("HEADER;", StringComparison.OrdinalIgnoreCase) || !text.Contains("DATA;", StringComparison.OrdinalIgnoreCase) ||
+            !tail.TrimEnd().EndsWith("END-ISO-10303-21;", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Component STEP geometry is invalid or incomplete.");
     }
 }
 

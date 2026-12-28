@@ -21,7 +21,7 @@ internal sealed partial class NxOpenSimplePartBackend
         if (request.RequestedOutputs.Count == 1 && request.RequestedOutputs[0] is "drawing-representations" or "presentation-representations")
         {
             var role = request.RequestedOutputs[0];
-            var file = role == "drawing-representations" ? ExportRelatedDrawings(paths, cancellationToken) : ExportSavedViews(paths, cancellationToken);
+            var file = role == "drawing-representations" ? ExportRelatedDrawings(paths, cancellationToken) : ExportSavedViews(request, paths, cancellationToken);
             return Task.FromResult<IReadOnlyList<NxAdapterOutput>>([new(role,
                 Path.GetRelativePath(paths.Workspace, file).Replace('\\', '/'), "application/zip",
                 new Dictionary<string, string> { ["source_role"] = "authoritative-native", ["generator"] = "siemens-nxopen-representations" })]);

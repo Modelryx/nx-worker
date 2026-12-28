@@ -3,6 +3,7 @@ using System.Text.Json;
 using Modelryx.NX.Automation;
 using Modelryx.NX.Core;
 using Modelryx.NX.Preprocessor;
+using Modelryx.NX.Adapter;
 
 if (args.Length < 2)
 {
@@ -27,8 +28,14 @@ try
         {
             var package = Path.GetFullPath(args[1]);
             var directory = Path.GetFullPath(args[2]);
+            var outputDirectory = Path.GetDirectoryName(package)!;
+            WriteAnalysisStatus(outputDirectory, "validating_package", "Reopening the isolated NX dependency package...");
             var validated = await NxLocalPackageValidator.ValidateAsync(package, directory,
-                NxOpenDependencyAnalyzerFactory.Create(directory));
+                new NxRelatedDrawingAnalyzer(NxOpenDependencyAnalyzerFactory.Create(directory)));
+            WriteAnalysisStatus(outputDirectory, "extracting_metadata", "Extracting local engineering metadata...");
+            await NxLocalMetadata.WriteAsync(directory, Path.Combine(directory, validated.Manifest.RootLogicalPath),
+                Path.Combine(outputDirectory, "part-metadata.json"));
+            WriteAnalysisStatus(outputDirectory, "complete", "NX dependency package and metadata are ready.");
             WriteLocalReport(validated.Manifest, validated.DocumentType, package, isolatedReopenValidated: true);
             return 0;
         });
@@ -102,6 +109,7 @@ static int RunLocalPreprocessor(string source, string outputDirectory)
     if ((File.GetAttributes(workspace) & FileAttributes.ReparsePoint) != 0)
         throw new InvalidDataException("The NX preprocessor workspace must not be linked.");
     var package = Path.Combine(workspace, "cad-package.zip");
+    WriteAnalysisStatus(workspace, "discovering_references", "Discovering NX model dependencies and related drawings...");
     var preparation = RunPreprocessorChild("--prepare-local-package", root, package);
     if (preparation != 0) return preparation;
     if (PackageBuilder.ReadManifest(package).MissingReferences.Count != 0) return 0;
@@ -147,7 +155,7 @@ static int PrepareLocalPackage(string root, string packagePath)
 #if MODELRYX_NXOPEN
     ConfigureLocalNxRuntime();
 #endif
-    var analysis = NxMainThreadContext.Run(() => NxOpenDependencyAnalyzerFactory.Create().AnalyzeAsync(root, []));
+    var analysis = NxMainThreadContext.Run(() => new NxRelatedDrawingAnalyzer(NxOpenDependencyAnalyzerFactory.Create()).AnalyzeAsync(root, []));
     if (analysis.DocumentType is not ("PART" or "ASSEMBLY" or "DRAWING"))
         throw new NotSupportedException("Local NX preprocessing supports parts, assemblies and drawings.");
     if (analysis.MissingReferences.Count == 0 && !analysis.DiscoveryComplete)
@@ -169,6 +177,7 @@ static void ConfigureLocalNxRuntime()
     if (!File.Exists(Path.Combine(nxBin, "libufun.dll")))
         throw new InvalidOperationException("Set UGII_BASE_DIR to the installed Siemens NX directory.");
     Environment.SetEnvironmentVariable("UGII_BASE_DIR", nx);
+    Environment.SetEnvironmentVariable("MODELRYX_NX_DRAWING_ENABLED", "true");
     Environment.SetEnvironmentVariable("PATH", nxBin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
 }
 #endif
@@ -189,7 +198,7 @@ static void WriteLocalReport(NxPackageManifest manifest, string documentType, st
         {
             logical_path = file.LogicalPath,
             is_root = file.Role == "root",
-            document_type = file.Role == "root" ? documentType : assemblies.Contains(file.LogicalPath) ? "ASSEMBLY" : "PART"
+            document_type = file.Role == "root" ? documentType : file.DocumentType ?? (assemblies.Contains(file.LogicalPath) ? "ASSEMBLY" : "PART")
         }),
         references = manifest.References.Select(reference => new
         {
@@ -213,6 +222,15 @@ static void PrintUsage()
     Console.Error.WriteLine("Use --discover-references only with a licensed NXOpen build; otherwise list dependencies explicitly.");
     Console.Error.WriteLine("Local agent mode: <root.prt> <existing-output-directory>");
     Console.Error.WriteLine("Local agent validation: --validate-package <package.zip> <empty-reopen-directory> (fresh NXOpen process).");
+}
+
+static void WriteAnalysisStatus(string directory, string stage, string message)
+{
+    var path = Path.Combine(directory, "analysis-status.json");
+    WorkspacePathGuard.RejectLinks(directory, path);
+    var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+    File.WriteAllText(temporary, JsonSerializer.Serialize(new { stage, message, updated_at = DateTimeOffset.UtcNow }));
+    File.Move(temporary, path, true);
 }
 
 

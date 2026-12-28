@@ -113,6 +113,7 @@ app.MapGet("/api/v1/capabilities", () =>
             File.Exists(builder.Configuration["Worker:GraphicalExecutable"]));
     var roles = NativeCapabilities.OutputRoles(qualified, preferred.Values.SelectMany(roles => roles).Distinct());
     var outputContracts = new Dictionary<string, string>();
+    if (roles.Contains("component-geometry")) outputContracts["component-geometry"] = "component-geometry-step-v1";
     if (roles.Contains("drawing-representations")) outputContracts["drawing-representations"] = "related-drawing-v1";
     if (roles.Contains("presentation-representations")) outputContracts["presentation-representations"] = "saved-views-v1";
     return Results.Ok(new
@@ -170,7 +171,7 @@ app.MapGet("/api/v1/jobs/{id:guid}/outputs/{role}", (Guid id, string role, JobSt
     {
         "native-snapshot" => "nx.snapshot.json", "part-metadata" => "part-metadata.json",
         "model-preview" => "model-preview.json", "step" => "model.step", "parasolid" => "model.x_t",
-        "glb" => "model.glb", "drawing-pdf" => "drawing.pdf",
+        "glb" => "model.glb", "drawing-pdf" => "drawing.pdf", "component-geometry" => "component-meshes.zip",
         "drawing-representations" => "drawing-representations.zip", "presentation-representations" => "presentation-representations.zip", _ => null
     };
     if (filename is null) return Results.NotFound();

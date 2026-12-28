@@ -22,6 +22,7 @@ internal sealed partial class NxOpenSimplePartBackend
         {
             cancellationToken.ThrowIfCancellationRequested();
             session = Session.GetSession();
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             previousComponentsToLoad = session.Parts.LoadOptions.ComponentsToLoad;
             session.Parts.LoadOptions.ComponentsToLoad = exportAssembly ? LoadOptions.LoadComponents.All : LoadOptions.LoadComponents.None;
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);
@@ -115,6 +116,7 @@ internal sealed partial class NxOpenSimplePartBackend
         {
             cancellationToken.ThrowIfCancellationRequested();
             session = Session.GetSession();
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);
             if (openedPart is not Part part || part.ComponentAssembly.RootComponent is not null)
                 throw new NotSupportedException("Direct GLB export is currently qualified for simple parts only.");

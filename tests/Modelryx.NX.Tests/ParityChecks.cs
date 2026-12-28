@@ -8,6 +8,7 @@ internal static class ParityChecks
 {
     public static void Run(NxSnapshot source)
     {
+        AssemblySemanticsChecks.Run(source);
         void Assert(bool condition, string message) { if (!condition) throw new Exception("Worker parity: " + message); }
         void Invalid(Action action) { try { action(); } catch (InvalidDataException) { return; } throw new Exception("Invalid parity input accepted."); }
         var occurrence = source.Occurrences[0] with { Bom = new("Integer", 3, ItemNumber: "42", Structure: "PURCHASED"), Color = [1, 0, 0, 1] };

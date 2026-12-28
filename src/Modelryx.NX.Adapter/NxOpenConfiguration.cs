@@ -93,6 +93,18 @@ internal sealed partial class NxOpenSimplePartBackend
             EntirePartReferenceSet,
             StringComparison.OrdinalIgnoreCase);
 
+    private static void ApplyDisplayReferenceSet(Part part, string? name)
+    {
+        var members = SelectedReferenceSetMembers(part, name);
+        if (members is null) return;
+        var selected = members.Select(item => item.Tag).ToHashSet();
+        var displayable = part.Bodies.ToArray().Cast<DisplayableObject>()
+            .Concat(part.Curves.ToArray()).Concat(part.Points.ToArray())
+            .Concat(part.ComponentAssembly.RootComponent?.GetChildren() ?? []);
+        foreach (var item in displayable)
+            if (!selected.Contains(item.Tag)) item.Blank();
+    }
+
     private static bool IsEmpty(string? name) =>
         name?.Equals(
             EmptyReferenceSet,

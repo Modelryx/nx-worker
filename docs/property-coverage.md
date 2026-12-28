@@ -1,4 +1,4 @@
-# Property coverage (2026-11-21)
+# Property coverage (2026-12-28)
 
 Identity aliases populate part number, revision and description from unambiguous scalar attributes
 and evaluated title-block values. Mixed model/drawing files retain modeling evidence; optional drawing
@@ -14,12 +14,17 @@ attribute fallbacks. Array indices/categories and nonnumeric expression values a
 Linear drawing values and signed tolerances normalize to millimeters. View scale and rotation use
 UF drawing queries; projection direction uses the native view matrix. Angular dimension numeric
 evidence remains native-only when its analysis unit is not explicit. Assembly totals require complete
-geometry and explicit reference/substitute evidence; unavailable modes never become false defaults.
+geometry from every participating occurrence. Optional reference/substitute attributes remain
+nullable and no longer prevent physical measurement. Explicit reference-only/non-geometric
+branches are excluded, and selected reference sets have separate participation evidence.
 
-The SDK-free core/API suites and server schema checks cover this change. NXOpen assemblies and a
-licensed NX runtime are absent from the current execution environment. These new native getters
-still require conditional compilation and fixture qualification on the NX host. Production
-qualification gates are unchanged.
+The SDK-free core/API suites cover these contracts. The adapter and preprocessor also compile
+against the installed NX 2506 assemblies. Native runtime qualification is a separate check; run
+`tests/Invoke-NxAssemblySemanticsSmoke.ps1 -IncludePreprocessor` on the licensed host to verify native assembly totals,
+reference-set/arrangement selection and source immutability. Production qualification gates are
+unchanged. `nx-bom-v2` views implement explicit occurrence-derived filtering, phantom promotion,
+purchased/inseparable leaves, compatible quantity merging and parent-count roll-up while retaining
+the unmodified native occurrence evidence.
 
 Run the SDK-free core suite with `MODELRYX_NX_PROPERTY_EVIDENCE` pointing to a temporary directory,
 then run `python -m pytest tests/test_property_metadata_contract.py`. Set `MODELRYX_SERVER_ROOT`

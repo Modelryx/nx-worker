@@ -130,7 +130,7 @@ Assert(qualifiedProfile.Keys.SequenceEqual(["part", "assembly", "drawing"]) &&
        NativeCapabilities.OutputRoles(true, qualifiedProfile.Values.SelectMany(roles => roles))
            .SequenceEqual(["native-snapshot", "part-metadata", "model-preview", "glb", "drawing-pdf"]),
     "qualified optional roles match the server's per-document processing profile");
-Assert(NativeCapabilities.PreferredOutputs(true, assemblyQualified: true, assemblyGlbQualified: true)["assembly"].SequenceEqual(["glb"]) &&
+Assert(NativeCapabilities.PreferredOutputs(true, assemblyQualified: true, assemblyGlbQualified: true)["assembly"].SequenceEqual(["glb", "component-geometry"]) &&
        !NativeCapabilities.PreferredOutputs(true, assemblyGlbQualified: true).ContainsKey("assembly"),
     "assembly GLB advertisement requires assembly qualification");
 Assert(NativeCapabilities.AssemblyGlbAvailable(true, true, true, true, false) &&
@@ -496,7 +496,7 @@ try
         var assemblyStore = new JobStore(assemblyConfiguration); assemblyStore.Load();
         await assemblyStore.CreateAsync(request with { JobId = assemblyId, DocumentKind = "assembly",
             Configuration = new ConfigurationContract("test-assembly-bundle"),
-            RequiredOutputs = required ? ["native-snapshot", "glb"] : ["native-snapshot"],
+            RequiredOutputs = required ? ["native-snapshot", "glb", "component-geometry"] : ["native-snapshot"],
             PreferredOutputs = required ? [] : ["glb"] }, new MemoryStream(bytes), CancellationToken.None);
         var handler = new StepWorkerHandler(AssemblyGlb(omitted), supportsComponents: supported);
         using var http = new HttpClient(handler);
@@ -519,6 +519,11 @@ try
                 Assert(job.State == JobState.Partial && handler.UsedComponentUpload && handler.UsedWorkerKey && handler.UsedIdempotencyKey,
                     $"assembly GLB uses authenticated component-bundle conversion: {job.Error?.Message}");
                 var glb = job.Result!.Outputs.Single(item => item.Role == "glb");
+                var bundle = job.Result.Outputs.Single(item => item.Role == "component-geometry");
+                Assert(bundle.MediaType == "application/zip" && bundle.Provenance?["generator"] is not null &&
+                       bundle.Size > 0 && bundle.Sha256.Length == 64 &&
+                       bundle.DownloadUrl.EndsWith("/outputs/component-geometry"),
+                    "public component bundle retains verified bytes, provenance and a scoped download role");
                 Assert(glb.Provenance?["source_role"] == "component-bundle" &&
                        glb.Provenance?["conversion"] == "component-step-to-glb" &&
                        job.Result.Outputs.All(item => item.Role != "component-bundle"), "assembly GLB provenance retains its internal component source");
@@ -543,6 +548,35 @@ try
             }
         }
         finally { await assemblyProcessor.StopAsync(CancellationToken.None); }
+    }
+    {
+        var bundleId = Guid.NewGuid();
+        var bundleConfiguration = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Worker:DataDirectory"] = Path.Combine(root, bundleId.ToString("N")),
+                ["Worker:AssemblyGlbEnabled"] = "true", ["Worker:AllowUnqualifiedAdapter"] = "true" }).Build();
+        var bundleStore = new JobStore(bundleConfiguration); bundleStore.Load();
+        await bundleStore.CreateAsync(request with { JobId = bundleId, DocumentKind = "assembly",
+            Configuration = new ConfigurationContract("test-assembly-bundle"),
+            RequiredOutputs = ["native-snapshot", "component-geometry"], PreferredOutputs = [] }, new MemoryStream(bytes), CancellationToken.None);
+        var handler = new StepWorkerHandler(AssemblyGlb(), supportsComponents: false);
+        using var client = new HttpClient(handler);
+        using var bundleProcessor = new JobProcessor(new JobQueue(), bundleStore, new JobCancellationRegistry(),
+            new StepWorkerClient(client, stepConfiguration), bundleConfiguration, new WorkerMetrics(), NullLogger<JobProcessor>.Instance);
+        await bundleProcessor.StartAsync(CancellationToken.None);
+        try
+        {
+            var until = DateTimeOffset.UtcNow.AddSeconds(30);
+            while (DateTimeOffset.UtcNow < until && bundleStore.Get(bundleId)?.State is not (JobState.ReadyToPublish or JobState.Partial or JobState.Failed))
+                await Task.Delay(50);
+            var bundleJob = bundleStore.Get(bundleId)!;
+            Assert(bundleJob.Result?.Outputs.Any(item => item.Role == "component-geometry") == true && handler.Requests.Count == 0,
+                $"public component geometry publishes without contacting a GLB converter: {bundleJob.Error?.Message}");
+            var bundlePath = Path.Combine(bundleStore.DirectoryFor(bundleId), "output", "component-meshes.zip");
+            Assert(NxComponentBundleValidator.Validate(bundlePath).Count == 2, "public component bundle preserves both placements");
+            if (Environment.GetEnvironmentVariable("MODELRYX_NX_COMPONENT_EVIDENCE") is { Length: > 0 } evidence)
+                File.Copy(bundlePath, evidence, overwrite: true);
+        }
+        finally { await bundleProcessor.StopAsync(CancellationToken.None); }
     }
     foreach (var role in new[] { "drawing-representations", "presentation-representations" })
     {
@@ -608,6 +642,8 @@ try
     await store.UpdateAsync(concurrentId, JobState.Cancelled, 100, "cancelled");
     await store.RemoveTerminalAsync(concurrentId);
     Assert(JobRequestValidator.Validate(request, bytes.Length, DateTimeOffset.UtcNow) is null, "valid submission accepted");
+    Assert(JobRequestValidator.Validate(request with { DocumentKind = "assembly", RequiredOutputs = ["component-geometry"] },
+        bytes.Length, DateTimeOffset.UtcNow) is null, "public component geometry requests are accepted");
     foreach (var invalidSnapshot in new[] { "snapshot-1", Guid.Empty.ToString(), Guid.NewGuid().ToString("N") })
         Assert(JobRequestValidator.Validate(request with { Source = request.Source with { SnapshotId = invalidSnapshot } },
             bytes.Length, DateTimeOffset.UtcNow) is not null, "snapshot identity must be a nonempty canonical UUID");
@@ -1028,7 +1064,9 @@ try
     var processor = new JobProcessor(queue, store, cancellations, configuration, metrics,
         NullLogger<JobProcessor>.Instance);
     await processor.StartAsync(CancellationToken.None);
-    var deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+    // This is a serial queue of valid jobs, malformed adapters and intentional timeouts.
+    // Budget for every queued native timeout; stopping the host early only requeues untested jobs.
+    var deadline = DateTimeOffset.UtcNow.AddSeconds(30 + 3 * store.List().Count(item => item.State == JobState.Queued));
     while (DateTimeOffset.UtcNow < deadline &&
            (store.Get(successId)?.State is not (JobState.ReadyToPublish or JobState.Partial or JobState.Failed) ||
             store.Get(partialId)?.State is not (JobState.ReadyToPublish or JobState.Partial or JobState.Failed) ||

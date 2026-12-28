@@ -21,6 +21,7 @@ internal sealed partial class NxOpenSimplePartBackend
         var session = Session.GetSession();
         try
         {
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             foreach (var source in candidates)
             {
                 token.ThrowIfCancellationRequested();

@@ -8,6 +8,32 @@ namespace Modelryx.NX.Adapter;
 
 internal sealed partial class NxOpenSimplePartBackend
 {
+    private static BodyEvidence ExtractPrototypeBodies(Part part, string units, ICollection<string> warnings, Body[]? bodies)
+    {
+        var session = Session.GetSession();
+        var previousDisplay = session.Parts.BaseDisplay;
+        var previousWork = session.Parts.BaseWork;
+        try
+        {
+            if (previousDisplay?.Tag != part.Tag)
+            {
+                session.Parts.SetDisplay(part, false, false, out var status);
+                status?.Dispose();
+            }
+            return ExtractBodies(part, units, warnings, bodies);
+        }
+        finally
+        {
+            if (previousDisplay is not null && session.Parts.BaseDisplay?.Tag != previousDisplay.Tag)
+            {
+                session.Parts.SetDisplay(previousDisplay, false, false, out var status);
+                status?.Dispose();
+            }
+            if (previousWork is Part work && session.Parts.BaseWork?.Tag != work.Tag)
+                session.Parts.SetWork(work);
+        }
+    }
+
     private static BodyEvidence ExtractBodies(Part part, string sourceUnits, ICollection<string> warnings,
         Body[]? selectedBodies = null)
     {

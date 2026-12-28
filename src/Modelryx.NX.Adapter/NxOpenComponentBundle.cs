@@ -52,6 +52,7 @@ internal sealed partial class NxOpenSimplePartBackend
         PartLoadStatus? status = null;
         try
         {
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             session.Parts.LoadOptions.ComponentsToLoad = LoadOptions.LoadComponents.All;
             opened = session.Parts.OpenBaseDisplay(paths.Root, out status);
             if (opened is Part rootPart) ApplyArrangement(rootPart, arrangement);

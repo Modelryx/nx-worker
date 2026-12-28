@@ -5,7 +5,7 @@ namespace Modelryx.NX.Api;
 public static class JobRequestValidator
 {
     private static readonly HashSet<string> AllowedOutputs = new(StringComparer.OrdinalIgnoreCase)
-        { "native-snapshot", "part-metadata", "model-preview", "step", "parasolid", "glb", "drawing-pdf", "drawing-representations", "presentation-representations" };
+        { "native-snapshot", "part-metadata", "model-preview", "step", "parasolid", "glb", "drawing-pdf", "component-geometry", "drawing-representations", "presentation-representations" };
 
     public static string? Validate(CadJobRequest? request, long sourceSize, DateTimeOffset now)
     {

@@ -24,6 +24,7 @@ internal sealed partial class NxOpenSimplePartBackend(NxBackendProbe configuredP
         try
         {
             session = Session.GetSession();
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             previousComponentsToLoad = session.Parts.LoadOptions.ComponentsToLoad;
             session.Parts.LoadOptions.ComponentsToLoad = LoadOptions.LoadComponents.All;
             openedPart = session.Parts.OpenBaseDisplay(paths.Root, out loadStatus);

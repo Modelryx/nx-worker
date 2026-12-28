@@ -41,9 +41,13 @@ public static class NxAssemblyPhysicalProperties
             new NxOccurrenceEvidence(item, item.SiblingOrder ?? index)));
         foreach (var item in ordered)
         {
-            if (item.Suppressed || item.ReferenceOnly == true || item.ParentId is not null && excluded.Contains(item.ParentId))
+            if (item.Suppressed || !item.IncludedInReferenceSet || item.ReferenceOnly == true || item.Bom?.NonGeometric == true ||
+                string.Equals(item.Bom?.Structure, "REFERENCE", StringComparison.OrdinalIgnoreCase) ||
+                item.ParentId is not null && excluded.Contains(item.ParentId))
             { excluded.Add(item.Id); continue; }
-            if (item.ReferenceOnly is null || item.Substitute is null || item.LoadState is not ("loaded" or "resolved")) return null;
+            // NX's active prototype is the geometry being measured. Optional policy attributes
+            // are not native load evidence and must not be prerequisites for measuring it.
+            if (item.LoadState is not ("loaded" or "resolved")) return null;
             var matrix = item.ParentId is null ? item.Transform : NxTransformConverter.Compose(world[item.ParentId], item.Transform);
             for (var row = 0; row < 3; row++)
                 for (var other = row; other < 3; other++)

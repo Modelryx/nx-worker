@@ -20,6 +20,7 @@ internal sealed partial class NxOpenSimplePartBackend
         var temporary = Path.Combine(paths.OutputDirectory, $"drawing.{Guid.NewGuid():N}.pdf");
         try
         {
+            using var packageLoad = new NxPackageLoadScope(session, paths.Workspace);
             token.ThrowIfCancellationRequested();
             opened = session.Parts.OpenBaseDisplay(paths.Root, out status);
             if (opened is not Part part || part.DrawingSheets.ToArray().Length == 0)

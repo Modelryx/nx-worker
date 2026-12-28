@@ -6,7 +6,10 @@
   <PropertyGroup Condition="Exists('$(NxOpenDirectory)/NXOpen.dll') and Exists('$(NxOpenDirectory)/NXOpen.UF.dll')">
     <DefineConstants>$(DefineConstants);MODELRYX_NXOPEN</DefineConstants>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Modelryx.NX.Automation/Modelryx.NX.Automation.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Modelryx.NX.Automation/Modelryx.NX.Automation.csproj" />
+    <ProjectReference Include="../Modelryx.NX.Adapter/Modelryx.NX.Adapter.csproj" />
+  </ItemGroup>
   <ItemGroup Condition="Exists('$(NxOpenDirectory)/NXOpen.dll') and Exists('$(NxOpenDirectory)/NXOpen.UF.dll')">
     <Reference Include="NXOpen"><HintPath>$(NxOpenDirectory)/NXOpen.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="NXOpen.UF"><HintPath>$(NxOpenDirectory)/NXOpen.UF.dll</HintPath><Private>true</Private></Reference>

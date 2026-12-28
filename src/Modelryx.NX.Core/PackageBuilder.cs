@@ -4,7 +4,10 @@ using System.Text.Json;
 
 namespace Modelryx.NX.Core;
 
-public sealed record NxPackageFile(string LogicalPath, string Role, string Sha256, long Size);
+public sealed record NxPackageFile(string LogicalPath, string Role, string Sha256, long Size)
+{
+    public string? DocumentType { get; init; }
+}
 public sealed record NxPackageReference(string ParentLogicalPath, string ChildLogicalPath, string? InstanceName = null);
 public sealed record NxMissingReference(string Reference, string ReferencedBy);
 public sealed record NxPackageManifest(
@@ -27,7 +30,7 @@ public static class PackageBuilder
         IReadOnlyList<NxPackageReference>? references = null,
         IReadOnlyList<NxMissingReference>? missingReferences = null,
         IReadOnlyList<string>? warnings = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IReadOnlyDictionary<string, string>? documentTypes = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (maxFiles < 1) throw new ArgumentOutOfRangeException(nameof(maxFiles));
@@ -115,7 +118,10 @@ public static class PackageBuilder
                     if (size == 0) throw new InvalidDataException("NX package source became empty while being archived.");
                     files.Add(new NxPackageFile(logicalBySource[source],
                         source.Equals(root, StringComparison.OrdinalIgnoreCase) ? "root" : "supporting",
-                        Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), size));
+                        Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), size)
+                    {
+                        DocumentType = documentTypes is not null && documentTypes.TryGetValue(source, out var documentType) ? documentType : null
+                    });
                 }
                 manifest = new NxPackageManifest("modelryx.nx-package", "1.0", "siemens_nx",
                     logicalBySource[root], dependencyDiscovery, dependencyDiscoveryComplete, files,

@@ -71,8 +71,8 @@ internal static class PropertyCoverageChecks
             [massSnapshot.Occurrences[0], massSnapshot.Occurrences[1] with { ReferenceOnly = true }] }, null)?.MassKg == .001,
             "reference placements are excluded from physical aggregation");
         Assert(NxAssemblyPhysicalProperties.Aggregate(massSnapshot with { Occurrences =
-            [massSnapshot.Occurrences[0] with { ReferenceOnly = null }] }, null) is null,
-            "incomplete BOM mode evidence never becomes a guessed assembly mass");
+            [massSnapshot.Occurrences[0] with { ReferenceOnly = null }] }, null)?.MassKg == .001,
+            "optional policy attributes are not required to measure native loaded geometry");
         var nested = NxAssemblyPhysicalProperties.PopulateComponentTotals(massSnapshot with { Occurrences =
             [massSnapshot.Occurrences[0] with { Id = "sub", DocumentKind = "subassembly", OwnPhysical = unitPhysical },
              massSnapshot.Occurrences[1] with { ParentId = "sub" }] });
@@ -85,8 +85,8 @@ internal static class PropertyCoverageChecks
         var total = NxAssemblyPhysicalProperties.Aggregate(assembly, null);
         Assert(total?.MassKg == 2 && total.VolumeMm3 == 2000 && total.Bounds!.Size.XMm == 110 && total.CenterOfMass?.XMm == 55,
             "repeated prototype placements contribute separate mass and transformed geometry");
-        Assert(NxAssemblyPhysicalProperties.Aggregate(assembly with { Occurrences = [first with { ReferenceOnly = null }] }, null) is null,
-            "unknown reference mode prevents a misleading assembly total");
+        Assert(NxAssemblyPhysicalProperties.Aggregate(assembly with { Occurrences = [first with { ReferenceOnly = null }] }, null)?.MassKg == 1,
+            "unknown policy attributes do not erase measured physical geometry");
         var componentMetadata = normalizer.Normalize(assembly);
         Assert(componentMetadata["assembly"]!["components"]![0]!["description"]!.GetValue<string>() == "Prototype description" &&
                componentMetadata["native"]!["occurrences"]![0]!["prototype_attributes"]![0]!["title"]!.GetValue<string>() == "supplier" &&

@@ -12,6 +12,7 @@ static void AssertInvalid(Action action, string message)
     throw new Exception($"Assertion failed: {message}");
 }
 await NxLocalPackageValidationChecks.RunAsync();
+await RelatedDrawingChecks.RunAsync();
 var originalContext = SynchronizationContext.Current;
 var nativeThread = Environment.CurrentManagedThreadId;
 var threadResult = Modelryx.NX.Adapter.NxMainThreadContext.Run(async () =>
@@ -1145,7 +1146,7 @@ try
     }
     NxDerivedArtifactValidator.ValidateGlb(validGlb);
     var componentZip = Path.Combine(root, "component-validation.zip");
-    void WriteComponentFixture(Action<JsonObject>? change = null, bool extra = false)
+    void WriteComponentFixture(Action<JsonObject>? change = null, bool extra = false, bool invalidStep = false)
     {
         var manifest = JsonSerializer.SerializeToNode(new { geometryUnits = "millimeter", components = componentPlan },
             new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();
@@ -1156,7 +1157,7 @@ try
         foreach (var name in componentPlan.Select(item => item.File).Distinct())
         {
             using var writer = new StreamWriter(archive.CreateEntry(name).Open());
-            writer.Write("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;");
+            writer.Write(invalidStep ? "ISO-10303-21;\nHEADER;\nDATA;\n" : "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;");
         }
         if (extra)
         {
@@ -1166,6 +1167,19 @@ try
     WriteComponentFixture();
     Assert(NxComponentBundleValidator.Validate(componentZip).Count == 2,
         "component archive validator accepts shared geometry with distinct world placements");
+    var publicComponentZip = Path.Combine(root, "public-components.zip");
+    NxComponentBundlePublisher.Write(componentZip, publicComponentZip);
+    using (var archive = ZipFile.OpenRead(publicComponentZip))
+    {
+        Assert(archive.Entries.All(entry => !entry.FullName.Contains('/')),
+            "public component geometry has the flat inventory required by the server");
+        using var manifest = archive.GetEntry("manifest.json")!.Open();
+        var components = JsonNode.Parse(manifest)!["components"]!.AsArray();
+        Assert(components.Count == 2 && components[0]!["file"]!.GetValue<string>() == components[1]!["file"]!.GetValue<string>(),
+            "public flattening preserves repeated placements and shares prototype geometry");
+    }
+    AssertInvalid(() => { WriteComponentFixture(invalidStep: true); NxComponentBundleValidator.Validate(componentZip); },
+        "public component bundles reject truncated STEP geometry");
     AssertInvalid(() => { WriteComponentFixture(item => item["geometryUnits"] = "meter"); NxComponentBundleValidator.Validate(componentZip); },
         "component archive requires explicit millimeter geometry");
     AssertInvalid(() => { WriteComponentFixture(item => item["components"]![1]!["occurrenceId"] = item["components"]![0]!["occurrenceId"]!.GetValue<string>()); NxComponentBundleValidator.Validate(componentZip); },

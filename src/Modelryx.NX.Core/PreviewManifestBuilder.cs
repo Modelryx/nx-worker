@@ -29,7 +29,7 @@ public static class PreviewManifestBuilder
             var inherited = visibility.GetValueOrDefault(current.Id, true);
             while (path.TryPop(out var item))
             {
-                inherited = inherited && item.Visible && !item.Suppressed;
+                inherited = inherited && item.Visible && item.IncludedInReferenceSet && !item.Suppressed;
                 visibility[item.Id] = inherited;
             }
         }
