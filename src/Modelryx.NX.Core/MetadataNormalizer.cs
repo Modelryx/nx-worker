@@ -469,9 +469,9 @@ public sealed class MetadataNormalizer
             if (bom.QuantityType == "Integer" && bom.Quantity is >= 0 and <= int.MaxValue && bom.Quantity == Math.Truncate(bom.Quantity.Value))
                 result["quantity"] = (int)bom.Quantity.Value;
             if (bom.Structure is not null) result["bom_structure"] = bom.Structure;
-            if (bom.Excluded is not null) result["excluded"] = bom.Excluded;
+            if (bom.Excluded == true) result["is_bom_occurrence"] = false;
         }
-        if (!x.IncludedInReferenceSet) result["excluded"] = true;
+        if (!x.IncludedInReferenceSet) result["is_bom_occurrence"] = false;
         if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;
         if (x.SiblingOrder is not null) result["occurrence_order"] = x.SiblingOrder;
         if (!string.IsNullOrWhiteSpace(x.RepresentationMode)) result["representation_mode"] = x.RepresentationMode;

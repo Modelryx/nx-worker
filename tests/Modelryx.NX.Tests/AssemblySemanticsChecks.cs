@@ -50,6 +50,12 @@ internal static class AssemblySemanticsChecks
         Check(bom[0]!["rows"]!.AsArray().All(row => row!["occurrence_id"]!.GetValue<string>() != "phantom") &&
             bom[0]!["rows"]!.AsArray().Any(row => row!["occurrence_id"]!.GetValue<string>() == "promoted"),
             "structured views promote phantom children while retaining the raw occurrence graph separately");
+        var components = new MetadataNormalizer().Normalize(snapshot with { Occurrences = [bolt,
+            Part("excluded") with { Bom = new("Integer", 1, Excluded: true) }, Part("filtered") with { IncludedInReferenceSet = false }] })
+            ["assembly"]!["components"]!.AsArray();
+        Check(components.Select(item => item!["is_bom_occurrence"]?.GetValue<bool>()).SequenceEqual([null, false, false]) &&
+            components.All(item => !item!.AsObject().ContainsKey("excluded")),
+            "components left out of the BOM use the flag of the metadata contract");
         var quantityBom = NxBomBuilder.Build([bolt with { Bom = new("Real", .5, "m") },
             Part("meters") with { Bom = new("Real", .75, "m") }, Part("inches") with { Bom = new("Real", 2, "in") },
             Part("as-required") with { Bom = new("AsRequired", AsRequired: "AR") }]);

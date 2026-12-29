@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using Modelryx.NX.Automation;
 using Modelryx.NX.Core;
 
+MetadataSamples.Write();
+
 static void Assert(bool condition, string message) { if (!condition) throw new Exception($"Assertion failed: {message}"); }
 static void AssertInvalid(Action action, string message)
 {

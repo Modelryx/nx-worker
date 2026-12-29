@@ -42,7 +42,19 @@ jobs:
       run: dotnet build --configuration Release --no-restore
 
     - name: Run SDK-free tests
+      env:
+        MODELRYX_METADATA_SAMPLES: ${{ github.workspace }}/metadata-samples
       run: dotnet run --project tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj --configuration Release --no-build
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Check metadata against the Modelryx contract
+      run: |
+        python -m pip install "jsonschema>=4.23,<5"
+        python tests/check-metadata-spec.py metadata-samples
 
     - name: Run API tests
       if: runner.os == 'Windows'
