@@ -8,7 +8,8 @@ placement attributes. Prototype physical evidence is cached by package path and 
 Feature extraction inspects existing feature expressions and getter-only builders without committing
 or saving. It retains dimensional units, hole and thread settings, blend chain radii, chamfer offsets,
 extrusion limits and pattern settings when the host API provides them. Native feature type and
-suppression survive normalization. Material extraction checks physical assignments before body/part
+suppression are fields of the feature. In `part-metadata.json` a setting that is there in mm or degrees is not
+repeated as a raw number; `nx.snapshot.json` has both. Material extraction checks physical assignments before body/part
 attribute fallbacks. Array indices/categories and nonnumeric expression values are retained.
 
 Linear drawing values and signed tolerances normalize to millimeters. View scale and rotation use
@@ -17,6 +18,25 @@ evidence remains native-only when its analysis unit is not explicit. Assembly to
 geometry from every participating occurrence. Optional reference/substitute attributes remain
 nullable and no longer prevent physical measurement. Explicit reference-only/non-geometric
 branches are excluded, and selected reference sets have separate participation evidence.
+
+## Where a value goes in PartMetadata 2.0
+
+| NX | `part-metadata.json` |
+| --- | --- |
+| Part units | `source.native_units`; all values are in mm, degrees and kg |
+| Arrangement, reference set | `configurations` with the kind `arrangement` or `reference_set` |
+| Prototype: number, revision, material, mass, own attributes | `assembly.definitions`, once for equal placements |
+| Placement: position in the parent, suppression, reference set | `assembly.components` |
+| Attributes of the placement | only `nx.snapshot.json` |
+| Structured and parts-only BOM | `assembly.bom_views` |
+| Expression | `parameters`; text and yes/no values in `text` |
+| PMI | `pmi`, with value, signed limits, geometric tolerance and datums |
+| Title block | `drawings[].title_block`, when all sheets have the same value |
+| Attribute with several values or no plain value | a warning, and `native.unpromoted_attribute_properties` |
+
+The limits of a dimension follow its NX tolerance type: `None` has none, `Basic` and `Reference` are marks, and a
+type whose numbers are not certain is only sent as `tolerance_text`. A quantity that is a length or "as required"
+is only in the BOM views, because `components[].bom.quantity` counts pieces.
 
 The SDK-free core/API suites cover these contracts. The adapter and preprocessor also compile
 against the installed NX 2506 assemblies. Native runtime qualification is a separate check; run

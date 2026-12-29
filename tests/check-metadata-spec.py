@@ -2,7 +2,7 @@
 
 Set MODELRYX_METADATA_SAMPLES to a new directory, run the core tests, then:
     pip install "jsonschema>=4.23,<5"
-    python tests/check-metadata-spec.py <samples directory> [part_metadata_v1.json]
+    python tests/check-metadata-spec.py <samples directory> [part_metadata_v2.json]
 Without a schema path the current contract is downloaded from the Modelryx main branch.
 """
 
@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 CONTRACT = (
     "https://raw.githubusercontent.com/modelryx/modelryx/main/"
-    "server/src/server/modelryx/metadata/schemas/part_metadata_v1.json"
+    "server/src/server/modelryx/metadata/schemas/part_metadata_v2.json"
 )
 
 

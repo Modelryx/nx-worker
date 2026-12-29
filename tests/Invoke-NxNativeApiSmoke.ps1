@@ -257,7 +257,7 @@ try {
             $metadata = (JsonRequest 'GET' "/api/v1/jobs/$id/outputs/part-metadata").Body
             Assert ($snapshot.document_type -eq 'drawing' -and @($snapshot.drawing_sheets).Count -eq 2 -and
                 @($snapshot.pmi).Count -eq $(if ($document.pmi_count) { $document.pmi_count } else { 3 })) 'API retains native drawing and semantic PMI inventory'
-            Assert ($metadata.native.document_type -eq 'drawing' -and $metadata.drawings[0].page_count -eq 2 -and
+            Assert ($metadata.identity.kind -eq 'drawing' -and $metadata.drawings[0].page_count -eq 2 -and
                 @($metadata.drawings[0].entities).Count -ge 14) 'normalized drawing contract retains sheet annotations'
             Assert ((Get-FileHash -LiteralPath $path).Hash -eq $hash) 'API drawing extraction does not modify its source'
         }
@@ -423,15 +423,16 @@ try {
         Assert ($repeatedPrototypeGroups.Count -gt 0 -and @($repeatedPrototypeGroups | ForEach-Object { $_.Group.id } | Select-Object -Unique).Count -gt 1 -and
             @($repeatedPrototypeGroups | ForEach-Object { $_.Group.prototype_path } | Select-Object -Unique).Count -lt @($repeatedPrototypeGroups | ForEach-Object { $_.Group }).Count) 'repeated occurrences retain distinct placement IDs while sharing native prototype identity and path'
         $metadata = (JsonRequest 'GET' "/api/v1/jobs/$id/outputs/part-metadata").Body
-        Assert ($metadata.identity.kind -eq 'assembly' -and $metadata.assembly.is_assembly -and $metadata.assembly.instance_count -ge 8) 'normalized assembly metadata retains occurrences'
-        Assert (@($metadata.assembly.component_groups | Where-Object { $_.quantity -gt 1 -and @($_.occurrence_ids).Count -eq $_.quantity }).Count -gt 0) 'normalized assembly groups repeated prototypes per parent without losing occurrence IDs'
-        Assert (![string]::IsNullOrWhiteSpace($metadata.properties.active_reference_set)) 'assembly metadata retains active native reference set'
-        Assert (@($metadata.assembly.components | Where-Object { $_.native_prototype_id -and $_.reference_set -eq 'MODEL' -and $_.visible }).Count -ge 8) 'normalized components retain native prototype and display context'
-        Assert (@($metadata.assembly.components | Where-Object { $null -eq $_.occurrence_order -or $_.occurrence_order -lt 0 }).Count -eq 0) 'normalized components retain explicit native sibling order'
-        Assert (@($metadata.assembly.components | Where-Object { $null -eq $_.reference -and $null -eq $_.substitute -and $null -eq $_.bom_structure }).Count -ge 8) 'unqueryable NX reference and substitute modes remain unavailable rather than guessed'
-        Assert ($metadata.quality.assembly -eq 'partial' -and @($metadata.quality.warnings | Where-Object { $_ -like 'Reference-only or substitute mode was unavailable*' }).Count -eq 1) 'unavailable component modes make assembly evidence partial'
-        Assert (@($metadata.assembly.components | Where-Object { $_.representation_mode -in @('Exact','Lightweight','Partial','None') }).Count -ge 8) 'normalized components retain native representation mode'
-        Assert (@($metadata.native.occurrences | Where-Object { $null -ne $_.typed_attributes }).Count -ge 8) 'assembly occurrences retain a typed-attribute evidence collection'
+        Assert ($metadata.identity.kind -eq 'assembly' -and @($metadata.assembly.components).Count -ge 8) 'normalized assembly metadata retains occurrences'
+        Assert (@($metadata.assembly.definitions).Count -lt @($metadata.assembly.components).Count -and
+            @($metadata.assembly.components.id | Select-Object -Unique).Count -eq @($metadata.assembly.components).Count) 'repeated placements share a definition without losing occurrence IDs'
+        Assert (@($metadata.configurations | Where-Object { $_.kind -eq 'reference_set' -and $_.active }).Count -eq 1) 'assembly metadata retains active native reference set'
+        Assert (@($metadata.assembly.components | Where-Object { $_.definition_id -and $_.reference_set -eq 'MODEL' -and $_.visible }).Count -ge 8) 'normalized components retain native prototype and display context'
+        Assert (@($metadata.assembly.components | Where-Object { $null -eq $_.order -or $_.order -lt 0 }).Count -eq 0) 'normalized components retain explicit native sibling order'
+        Assert (@($metadata.assembly.components | Where-Object { $null -eq $_.reference -and $null -eq $_.substitute -and $null -eq $_.bom.structure }).Count -ge 8) 'unqueryable NX reference and substitute modes remain unavailable rather than guessed'
+        Assert ($metadata.quality.sections.assembly.status -eq 'partial' -and @($metadata.quality.warnings | Where-Object { $_.text -like 'Reference-only or substitute mode was unavailable*' }).Count -eq 1) 'unavailable component modes make assembly evidence partial'
+        Assert (@($metadata.assembly.components | Where-Object { $_.representation -in @('Exact','Lightweight','Partial','None') }).Count -ge 8) 'normalized components retain native representation mode'
+        Assert (@($snapshot.occurrences | Where-Object { $null -ne $_.typed_attributes }).Count -ge 8) 'assembly occurrences retain a typed-attribute evidence collection'
 
         # Remove only a disposable package member and declare the original reference as unresolved.
         # The installed Siemens assembly and its dependency tree are never altered.
@@ -464,11 +465,12 @@ try {
         }).Count -ge 1) 'missing occurrence retains unresolved identity, transform, and sibling-order evidence'
         Assert (@($missingSnapshot.warnings | Where-Object { $_ -like "NX could not load 'toycar_body.prt'*part left unloaded" }).Count -eq 1) 'native unloaded-component warning is preserved'
         $missingMetadata = (JsonRequest 'GET' "/api/v1/jobs/$missingId/outputs/part-metadata").Body
-        Assert ($missingMetadata.quality.assembly -eq 'partial' -and @($missingMetadata.quality.warnings | Where-Object {
-            $_ -like '*unresolved or unloaded prototype*'
+        Assert ($missingMetadata.quality.sections.assembly.status -eq 'partial' -and @($missingMetadata.quality.warnings | Where-Object {
+            $_.text -like '*unresolved or unloaded prototype*'
         }).Count -ge 1) 'missing occurrence keeps normalized assembly quality partial'
+        $missingDefinitions = @($missingMetadata.assembly.definitions | Where-Object { $_.status -in @('missing','unresolved') }).id
         Assert (@($missingMetadata.assembly.components | Where-Object {
-            $_.dependency_status -in @('missing','unresolved') -and $_.load_diagnostic -eq 'Prototype was not readable in the reconstructed package workspace.'
+            $_.definition_id -in $missingDefinitions -and $_.load_diagnostic -eq 'Prototype was not readable in the reconstructed package workspace.'
         }).Count -ge 1) 'normalized missing component retains scoped load diagnostic'
         $checks.Add('Declared missing package dependency remains visible as partial NX occurrence evidence')
 
@@ -483,13 +485,13 @@ try {
         & $Dotnet $preprocessor $attributeRoot $attributeZip --discover-references |
             Set-Content (Join-Path $run 'assembly-attribute-package-build.json')
         Assert ($LASTEXITCODE -eq 0) 'NXOpen discovery packages disposable attribute fixture'
-        $attributeId = Submit $attributeZip @('part-metadata') @() '' 'toycar_assy.prt' 'assembly'
+        $attributeId = Submit $attributeZip @('native-snapshot','part-metadata') @() '' 'toycar_assy.prt' 'assembly'
         $null = WaitJob $attributeId @('Partial','ReadyToPublish')
         $attributeMetadata = (JsonRequest 'GET' "/api/v1/jobs/$attributeId/outputs/part-metadata").Body
-        Assert (@($attributeMetadata.native.attributes | Where-Object {
-            $_.title -eq 'Modelryx_ASSEMBLY_NOTE' -and $_.string_value -eq 'fixture-root-only'
-        }).Count -eq 1) 'native root assembly attribute remains document-scoped evidence'
-        Assert (@($attributeMetadata.native.occurrences | Where-Object {
+        $attributeSnapshot = (JsonRequest 'GET' "/api/v1/jobs/$attributeId/outputs/native-snapshot").Body
+        Assert ($attributeMetadata.properties.Modelryx_ASSEMBLY_NOTE -eq 'fixture-root-only' -and
+            $null -eq $attributeMetadata.properties.Modelryx_OCCURRENCE_NOTE) 'native root assembly attribute remains document-scoped evidence'
+        Assert (@($attributeSnapshot.occurrences | Where-Object {
             @($_.typed_attributes | Where-Object { $_.title -eq 'Modelryx_OCCURRENCE_NOTE' -and $_.string_value -eq 'fixture-placement-only' }).Count -eq 1
         }).Count -eq 1) 'native occurrence attribute remains scoped to the marked placement'
         Assert ((Get-Sha256 $assembly).Hash -eq $assemblyHash) 'installed assembly source unchanged'
@@ -570,17 +572,17 @@ try {
             $metadata | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $run ($fixture + '.metadata.json'))
             Assert ($snapshot.topology.solid_count -eq 0) 'no solid bodies invented'
             Assert ($null -eq $snapshot.physical.volume_mm3 -and $null -eq $snapshot.physical.mass_kg -and $null -eq $snapshot.physical.density_kg_m3) 'unavailable native physical measurements remain null'
-            Assert ($metadata.geometry.shape.volume_mm3 -eq 0 -and $metadata.quality.geometry -in @('partial','unavailable')) 'schema zero placeholder carries incomplete geometry quality'
-            Assert ($metadata.quality.physical -eq 'partial' -and $job.result.warnings.Count -gt 0) 'incomplete physical quality reaches API warnings'
-            Assert (($metadata.quality.warnings -join ' ') -match 'zero placeholders') 'zero placeholder warning retained'
+            Assert ($null -eq $metadata.geometry.volume_mm3 -and $metadata.quality.sections.geometry.status -in @('partial','unavailable')) 'an unmeasured volume is left out and geometry quality is incomplete'
+            Assert ($metadata.quality.sections.physical.status -eq 'partial' -and $job.result.warnings.Count -gt 0) 'incomplete physical quality reaches API warnings'
+            Assert (($metadata.quality.warnings.text -join ' ') -match 'is missing|were unavailable') 'missing geometry warning retained'
             if ($fixture -eq 'empty-part.prt') {
                 Assert ($snapshot.bodies.Count -eq 0 -and $null -eq $snapshot.physical) 'empty native part has no bodies or physical evidence'
-                Assert ($metadata.quality.geometry -eq 'unavailable') 'empty geometry is unavailable'
+                Assert ($metadata.quality.sections.geometry.status -eq 'unavailable') 'empty geometry is unavailable'
             } else {
                 Assert ($snapshot.bodies.Count -eq 1 -and $snapshot.bodies[0].kind -eq 'sheet') 'sheet body evidence preserved'
                 Assert ($snapshot.topology.sheet_body_count -eq 1 -and $snapshot.topology.face_count -eq 1 -and $snapshot.topology.edge_count -eq 4) 'sheet topology preserved'
                 Assert ([Math]::Abs($snapshot.physical.bounds.size.x_mm - 10.0) -lt 0.0001 -and [Math]::Abs($snapshot.physical.bounds.size.y_mm - 20.0) -lt 0.0001 -and [Math]::Abs($snapshot.physical.bounds.size.z_mm) -lt 0.0001) 'planar sheet dimensions captured'
-                Assert ($metadata.quality.geometry -eq 'partial') 'unmeasured sheet physical evidence remains partial'
+                Assert ($metadata.quality.sections.geometry.status -eq 'partial') 'unmeasured sheet physical evidence remains partial'
             }
             Assert ((Get-FileHash -LiteralPath $fixturePath).Hash -eq $fixtureHash) 'edge-case fixture unchanged'
             $checks.Add("${fixture}: native evidence preserved; no fabricated solid measurements; incomplete normalized quality")

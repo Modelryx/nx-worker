@@ -424,13 +424,16 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             if (metadata.RootElement.TryGetProperty("quality", out var quality) && quality.ValueKind == JsonValueKind.Object)
             {
                 foreach (var name in new[] { "geometry", "physical", "features", "assembly" })
-                    if (quality.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
+                    if (quality.TryGetProperty("sections", out var sections) && sections.ValueKind == JsonValueKind.Object &&
+                        sections.TryGetProperty(name, out var section) && section.ValueKind == JsonValueKind.Object &&
+                        section.TryGetProperty("status", out var value) && value.ValueKind == JsonValueKind.String &&
                         value.GetString() is "partial" or "unavailable")
                         metadataWarnings.Add($"Normalized metadata {name} quality is {value.GetString()}.");
                 if (quality.TryGetProperty("warnings", out var messages) && messages.ValueKind == JsonValueKind.Array)
                     foreach (var message in messages.EnumerateArray())
-                        if (message.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(message.GetString()))
-                            metadataWarnings.Add(message.GetString()!);
+                        if (message.ValueKind == JsonValueKind.Object && message.TryGetProperty("text", out var text) &&
+                            text.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(text.GetString()))
+                            metadataWarnings.Add(text.GetString()!);
             }
         }
 

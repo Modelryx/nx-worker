@@ -286,64 +286,46 @@ def main():
                 save(filename + ".metadata.json", metadata)
                 normalized = metadata["current"]["metadata"]
                 check(
-                    normalized["native"]["document_type"] == "drawing"
+                    normalized["identity"]["kind"] == "drawing"
                     and normalized["drawings"][0]["page_count"] == 2,
                     "Platform publishes the native two-sheet drawing contract",
                 )
                 check(
-                    len(normalized["native"]["pmi"]) == document.get("pmi_count", 3)
+                    len(normalized["pmi"]) == document.get("pmi_count", 3)
                     and len(normalized["drawings"][0]["entities"]) >= 14,
                     "Publication retains semantic PMI and sheet annotations",
                 )
                 if advanced := document.get("advanced_pmi"):
-                    pmi = normalized["native"]["pmi"]
+                    pmi = normalized["pmi"]
                     check(
                         any(
-                            entity["type"] == "Dimension"
-                            and entity["properties"].get("dimension_type") == "Angular"
-                            and entity["properties"].get("native_dimension_value_unit")
-                            == "degree"
-                            and abs(
-                                entity["properties"].get("native_dimension_value", -1)
-                                - advanced["angle_degrees"]
-                            )
-                            < 1e-6
+                            entity["type"] == "DIMENSION"
+                            and entity.get("unit") == "deg"
+                            and abs(entity["value"] - advanced["angle_degrees"]) < 1e-6
                             for entity in pmi
                         )
                         and any(
-                            entity["type"] == "Datum"
-                            and entity["properties"].get("datum_label")
-                            == advanced["datum"]
+                            entity["type"] == "DATUM"
+                            and advanced["datum"] in entity["text"]
                             for entity in pmi
                         )
                         and any(
-                            entity["type"] == "FeatureControlFrame"
-                            and entity["properties"].get("characteristic") == "Position"
-                            and (frames := entity["properties"].get("frames", []))
-                            and [frame["tolerance_text"] for frame in frames]
-                            == advanced["composite_tolerances"]
-                            and all(
-                                frame["primary_datum_references"]
-                                == [
-                                    {
-                                        "label": advanced["datum"],
-                                        "material_modifier": "RegardlessOfFeatureSize",
-                                        "free_state": False,
-                                        "projected": False,
-                                    }
-                                ]
-                                for frame in frames
-                            )
+                            entity["type"] == "GDT"
+                            and entity.get("subtype") == "position"
+                            # As NX wrote it, before the change to mm.
+                            and entity.get("source_value", entity.get("value"))
+                            == float(advanced["composite_tolerances"][0])
+                            and entity["datums"] == [{"label": advanced["datum"]}]
                             for entity in pmi
                         ),
-                        "Platform retains angular units, datum labels and composite frame references",
+                        "Platform retains angular units, datum labels and the first composite frame",
                     )
                 if linked := document.get("linked_revision"):
                     for page, truth in enumerate(document["sheets"], 1):
                         check(
                             any(
                                 entity["page"] == page
-                                and entity["type"] == "ANNOTATION"
+                                and entity["type"] == "NOTE"
                                 and (properties := entity.get("properties") or {}).get(
                                     "label"
                                 )

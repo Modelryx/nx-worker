@@ -53,7 +53,7 @@ internal static class AssemblySemanticsChecks
         var components = new MetadataNormalizer().Normalize(snapshot with { Occurrences = [bolt,
             Part("excluded") with { Bom = new("Integer", 1, Excluded: true) }, Part("filtered") with { IncludedInReferenceSet = false }] })
             ["assembly"]!["components"]!.AsArray();
-        Check(components.Select(item => item!["is_bom_occurrence"]?.GetValue<bool>()).SequenceEqual([null, false, false]) &&
+        Check(components.Select(item => item!["bom"]?["included"]?.GetValue<bool>()).SequenceEqual([null, false, false]) &&
             components.All(item => !item!.AsObject().ContainsKey("excluded")),
             "components left out of the BOM use the flag of the metadata contract");
         var quantityBom = NxBomBuilder.Build([bolt with { Bom = new("Real", .5, "m") },

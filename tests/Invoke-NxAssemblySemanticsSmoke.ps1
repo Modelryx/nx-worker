@@ -97,7 +97,7 @@ if ($IncludePreprocessor) {
     Run-Owned $preprocessor @($source, $preprocessing) 'local-preprocessor'
     $metadata = Get-Content -LiteralPath (Join-Path $preprocessing 'part-metadata.json') -Raw | ConvertFrom-Json
     $progress = Get-Content -LiteralPath (Join-Path $preprocessing 'analysis-status.json') -Raw | ConvertFrom-Json
-    $partsOnly = @($metadata.native.bom_views[1].rows)
+    $partsOnly = @(($metadata.assembly.bom_views | Where-Object type -eq 'PARTS_ONLY').rows)
     if ($progress.stage -ne 'complete' -or !(Test-Path -LiteralPath (Join-Path $preprocessing 'cad-package.zip')) -or
         $partsOnly.Count -ne 1 -or $partsOnly[0].quantity -ne 2) { throw "Native local metadata/BOM contract failed: $run" }
 }

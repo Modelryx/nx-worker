@@ -11,7 +11,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 def test_property_metadata_matches_server_schema():
     worker = Path(__file__).resolve().parents[1]
     server_root = Path(os.environ.get("MODELRYX_SERVER_ROOT", worker.parent.parent / "Modelryx"))
-    schema_path = server_root / "server/src/server/modelryx/metadata/schemas/part_metadata_v1.json"
+    schema_path = server_root / "server/src/server/modelryx/metadata/schemas/part_metadata_v2.json"
     if not schema_path.is_file():
         pytest.skip("Set MODELRYX_SERVER_ROOT to validate against the server checkout")
     validator = Draft202012Validator(json.loads(schema_path.read_text()), format_checker=FormatChecker())

@@ -15,10 +15,10 @@ internal static class ParityChecks
         var second = occurrence with { Id = "repeat", Bom = new("Real", .75, "m"), Color = [0, 0, 1, 1] };
         var snapshot = source with { Occurrences = [occurrence, second] };
         var metadata = new MetadataNormalizer().Normalize(snapshot);
-        Assert(metadata["assembly"]!["components"]![0]!["quantity"]!.GetValue<int>() == 3 &&
-            metadata["assembly"]!["components"]![1]!["quantity"]!.GetValue<int>() == 1,
-            "native integer BOM quantities promote; real quantities remain native evidence");
-        Assert(metadata["native"]!["bom_views"]![0]!["rows"]![1]!["quantity"]!.GetValue<double>() == .75,
+        Assert(metadata["assembly"]!["components"]![0]!["bom"]!["quantity"]!.GetValue<int>() == 3 &&
+            metadata["assembly"]!["components"]![1]!["bom"]?["quantity"] is null,
+            "native integer BOM quantities promote; a length is no number of pieces");
+        Assert(metadata["assembly"]!["bom_views"]![0]!["rows"]![1]!["quantity"]!.GetValue<double>() == .75,
             "native real quantities and units are preserved");
         var excluded = NxBomBuilder.Build([occurrence with { ReferenceOnly = true }, second]);
         Assert(excluded[1]!["rows"]!.AsArray().Count == 1, "reference-only components are excluded from parts-only evidence");

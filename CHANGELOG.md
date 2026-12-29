@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `part-metadata` is written as `modelryx.part-metadata` 2.0. Modelryx must be at database revision 0021
+  or later. Each fact has one place: definitions and placements replace component groups, and
+  arrangement and reference set are `configurations`. What NX did not say is left out; there are no
+  zero placeholders. `nx.snapshot.json` does not change.
+- PMI and drawing dimensions have their value and signed limits in mm or degrees. Numbers that NX
+  keeps for a tolerance that the dimension does not show are no longer sent as limits.
 - Modelryx owns retries of native timeouts: an `NX_ADAPTER_TIMEOUT` job fails once as retryable
   instead of being retried by the worker (`Worker__RetryTimeouts=true` restores worker retries).
   Native runs and STEP-to-GLB conversions stop at the job's `expiresAt`.
@@ -22,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial Modelryx NX Worker release
 - SDK-free NX snapshot models for parts, assemblies, and drawings
-- Deterministic normalization to `modelryx.part-metadata` v1
+- Deterministic normalization to `modelryx.part-metadata`
 - Separate occurrence and prototype identities with arrangement/reference-set context
 - Shared assembly occurrence graph with deterministic parent-first ordering
 - Occurrence-transform conversion with explicit row-major 4×4 semantics

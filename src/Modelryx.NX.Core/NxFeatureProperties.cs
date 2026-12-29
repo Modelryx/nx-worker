@@ -4,32 +4,44 @@ namespace Modelryx.NX.Core;
 
 public static class NxFeatureProperties
 {
+    /// <summary>The settings of the feature under one name each. The native snapshot has the raw values.</summary>
     public static JsonObject Normalize(NxFeature feature)
     {
         var result = feature.Properties?.DeepClone().AsObject() ?? new JsonObject();
-        result["suppressed"] = feature.Suppressed;
-        result["native_type"] = feature.Type;
+        var used = new HashSet<string>(StringComparer.Ordinal) { "native_expressions_json" };
         foreach (var (target, candidates) in LengthAliases)
             foreach (var candidate in candidates)
                 if (result[candidate] is JsonValue scalar && scalar.TryGetValue<double>(out var value) && double.IsFinite(value))
                 {
                     result[target] = value;
+                    if (candidate != target) used.Add(candidate);
                     break;
                 }
         foreach (var (target, candidate) in new[] { ("thread_designation", "native_ThreadSize"),
                      ("thread_standard", "native_ThreadStandard"), ("thread_class", "native_ThreadClass"),
                      ("hole_kind", "native_TypeOfHole"), ("pattern_type", "native_PatternService.PatternType") })
-            if (result[candidate] is { } value) result[target] = value.DeepClone();
+            if (result[candidate] is { } value) { result[target] = value.DeepClone(); used.Add(candidate); }
         foreach (var (target, candidate) in new[] { ("angle_deg", "Angle_deg"), ("countersink_angle_deg", "GeneralCountersinkAngle_deg"),
                      ("x_count", "native_PatternService.RectangularDefinition.XSpacing.NCopies"),
                      ("y_count", "native_PatternService.RectangularDefinition.YSpacing.NCopies"),
                      ("angular_count", "native_PatternService.CircularDefinition.AngularSpacing.NCopies") })
-            if (result[candidate] is { } value) result[target] = value.DeepClone();
+            if (result[candidate] is { } value) { result[target] = value.DeepClone(); used.Add(candidate); }
         if (result["native_DepthOption"] is JsonValue depth && depth.TryGetValue<string>(out var option))
         {
             if (option is "ThroughBody" or "ThroughAll") result["through"] = true;
             else if (option is "Value" or "Blind") result["through"] = false;
+            if (result.ContainsKey("through")) used.Add("native_DepthOption");
         }
+        // The raw number and its unit, when the same setting is there in mm or degrees.
+        foreach (var name in result.Select(pair => pair.Key).Where(key => key.StartsWith("native_", StringComparison.Ordinal)).ToArray())
+        {
+            var path = name["native_".Length..];
+            var measured = path.Replace('.', '_');
+            if (result.ContainsKey(measured + "_mm") || result.ContainsKey(measured + "_deg")) used.Add(name);
+            if (path.EndsWith("_unit", StringComparison.Ordinal) && (result.ContainsKey(measured[..^5] + "_mm") ||
+                result.ContainsKey(measured[..^5] + "_deg"))) used.Add(name);
+        }
+        foreach (var name in used) result.Remove(name);
         return result;
     }
 

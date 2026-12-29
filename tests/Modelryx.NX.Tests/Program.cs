@@ -66,24 +66,32 @@ AssertInvalid(() => new MetadataNormalizer().Normalize(snapshot with
 }), "duplicate native license feature evidence rejected");
 Assert(metadata["identity"]?["kind"]?.GetValue<string>() == "assembly", "assembly kind");
 Assert(metadata["geometry"]?["center"]?["x_mm"]?.GetValue<double>() == 40, "negative-coordinate bounds center");
-Assert(metadata["features"]?["summary"]?["hole_count"]?.GetValue<int>() == 1, "feature summary");
-Assert(metadata["assembly"]?["unique_component_count"]?.GetValue<int>() == 2, "prototype identities stay distinct");
-Assert(metadata["assembly"]?["components"]?[1]?["dependency_status"]?.GetValue<string>() == "missing", "missing prototype visible");
-Assert(metadata["assembly"]?["components"]?[0]?["native_prototype_id"]?.GetValue<string>() == "prototype:gear" &&
+Assert(metadata["schema_version"]?.GetValue<string>() == "2.0" && metadata["source"]?["native_units"]?.GetValue<string>() == "millimeter",
+    "version 2 names the unit of the file");
+Assert(metadata["features"]?["items"]?[1]?["type"]?.GetValue<string>() == "HOLE" &&
+       metadata["features"]?["items"]?[1]?["operation"]?.GetValue<string>() == "cut" &&
+       metadata["features"]?["items"]?[0]?["operation"] is null, "a hole cuts, and what NX does not say is left out");
+Assert(metadata["configurations"]?[0]?["kind"]?.GetValue<string>() == "arrangement" &&
+       metadata["configurations"]?[1]?["active"]?.GetValue<string>() == "MODEL" && metadata["properties"] is null,
+    "arrangement and reference set are configurations and no custom properties");
+Assert(metadata["assembly"]?["definitions"]?.AsArray().Count == 2, "prototype identities stay distinct");
+Assert(metadata["assembly"]?["definitions"]?[1]?["status"]?.GetValue<string>() == "missing" &&
+       metadata["assembly"]?["definitions"]?[1]?["kind"] is null, "missing prototype visible, without a guess that it is a part");
+Assert(metadata["assembly"]?["components"]?[0]?["definition_id"]?.GetValue<string>() == "prototype:gear" &&
        metadata["assembly"]?["components"]?[0]?["reference_set"]?.GetValue<string>() == "MODEL" &&
        metadata["assembly"]?["components"]?[0]?["visible"]?.GetValue<bool>() == true,
     "normalized component retains native prototype and display context without inferring revision identity");
 Assert(metadata["assembly"]?["components"]?[0]?["reference"] is null &&
        metadata["assembly"]?["components"]?[0]?["substitute"] is null &&
-       metadata["assembly"]?["components"]?[0]?["bom_structure"] is null,
-    "unavailable reference and substitute modes remain null rather than being inferred as false");
+       metadata["assembly"]?["components"]?[0]?["bom"]?["structure"] is null,
+    "unavailable reference and substitute modes are left out rather than being inferred as false");
 var knownReferenceMetadata = new MetadataNormalizer().Normalize(snapshot with
 {
     Occurrences = [snapshot.Occurrences[0] with { ReferenceOnly = true, Substitute = false }]
 });
 Assert(knownReferenceMetadata["assembly"]?["components"]?[0]?["reference"]?.GetValue<bool>() == true &&
        knownReferenceMetadata["assembly"]?["components"]?[0]?["substitute"]?.GetValue<bool>() == false &&
-       knownReferenceMetadata["assembly"]?["components"]?[0]?["bom_structure"]?.GetValue<string>() == "REFERENCE",
+       knownReferenceMetadata["assembly"]?["components"]?[0]?["bom"]?["structure"]?.GetValue<string>() == "REFERENCE",
     "explicit reference-mode evidence remains normalized");
 var fullyLoadedKnownModes = snapshot with
 {
@@ -92,34 +100,30 @@ var fullyLoadedKnownModes = snapshot with
         LoadState = "loaded", ReferenceOnly = false, Substitute = false
     }).ToArray()
 };
-Assert(new MetadataNormalizer().Normalize(fullyLoadedKnownModes)["quality"]?["assembly"]?.GetValue<string>() == "complete",
+Assert(new MetadataNormalizer().Normalize(fullyLoadedKnownModes)["quality"]?["sections"]?["assembly"]?["status"]?.GetValue<string>() == "complete",
     "loaded assembly with explicit component modes is complete");
 var unavailableModeMetadata = new MetadataNormalizer().Normalize(fullyLoadedKnownModes with
 {
     Occurrences = [fullyLoadedKnownModes.Occurrences[0] with { ReferenceOnly = null, Substitute = null }, fullyLoadedKnownModes.Occurrences[1]]
 });
-Assert(unavailableModeMetadata["quality"]?["assembly"]?.GetValue<string>() == "partial" &&
-       unavailableModeMetadata["quality"]?["warnings"]?.AsArray().Any(item => item?.GetValue<string>().Contains("Reference-only or substitute mode was unavailable") == true) == true,
+Assert(unavailableModeMetadata["quality"]?["sections"]?["assembly"]?["status"]?.GetValue<string>() == "partial" &&
+       unavailableModeMetadata["quality"]?["warnings"]?.AsArray().Any(item => item?["text"]?.GetValue<string>().Contains("Reference-only or substitute mode was unavailable") == true) == true,
     "unavailable component modes make assembly evidence partial");
-Assert(metadata["quality"]?["assembly"]?.GetValue<string>() == "partial", "missing prototype makes assembly partial");
-Assert(metadata["quality"]?["metadata"]?.GetValue<string>() == "complete",
+Assert(metadata["quality"]?["sections"]?["assembly"]?["status"]?.GetValue<string>() == "partial", "missing prototype makes assembly partial");
+Assert(metadata["quality"]?["sections"]?["properties"]?["status"]?.GetValue<string>() == "complete",
     "metadata without root attribute conflicts is complete");
 Assert(metadata["native"]?["attribute_property_coverage"]?["native_attribute_count"]?.GetValue<int>() == 0 &&
-       metadata["native"]?["attribute_property_coverage"]?["typed_attribute_count"]?.GetValue<int>() == 0 &&
-       metadata["native"]?["root_attributes"]?.AsObject().Count == 0,
+       metadata["native"]?["attribute_property_coverage"]?["typed_attribute_count"]?.GetValue<int>() == 0,
     "metadata coverage reports an empty root attribute collection");
-Assert(metadata["native"]?["occurrences"]?[0]?["transform"]?.AsArray().Count == 16, "transform retained");
+Assert(metadata["assembly"]?["components"]?[0]?["transform"]?.AsArray().Count == 16, "transform retained");
 var reservedAttributeMetadata = new MetadataNormalizer().Normalize(snapshot with
 {
-    Attributes = new Dictionary<string, JsonNode?> { ["NATIVE_UNITS"] = JsonValue.Create("conflicting value") }
+    Attributes = new Dictionary<string, JsonNode?> { ["NATIVE_UNITS"] = JsonValue.Create("own value") }
 });
-Assert(reservedAttributeMetadata["properties"]?["native_units"]?.GetValue<string>() == "millimeter" &&
-       reservedAttributeMetadata["quality"]?["metadata"]?.GetValue<string>() == "partial" &&
-       reservedAttributeMetadata["native"]?["attribute_property_coverage"]?["native_attribute_native_only_count"]?.GetValue<int>() == 1 &&
-       reservedAttributeMetadata["native"]?["root_attributes"]?["NATIVE_UNITS"]?.GetValue<string>() == "conflicting value" &&
-       reservedAttributeMetadata["native"]?["unpromoted_attribute_properties"]?[0]?["reason"]?.GetValue<string>() == "reserved_property_collision" &&
-       reservedAttributeMetadata["quality"]?["warnings"]?.AsArray().Any(item => item?.GetValue<string>().Contains("NATIVE_UNITS") == true) == true,
-    "case-insensitive native attribute conflicts cannot overwrite normalized properties and retain native evidence");
+Assert(reservedAttributeMetadata["properties"]?["NATIVE_UNITS"]?.GetValue<string>() == "own value" &&
+       reservedAttributeMetadata["source"]?["native_units"]?.GetValue<string>() == "millimeter" &&
+       reservedAttributeMetadata["quality"]?["sections"]?["properties"]?["status"]?.GetValue<string>() == "complete",
+    "the worker writes nothing of its own among the properties, so an attribute cannot collide with it");
 var ambiguousRootAttributeMetadata = new MetadataNormalizer().Normalize(snapshot with
 {
     Attributes = new Dictionary<string, JsonNode?>
@@ -130,12 +134,12 @@ var ambiguousRootAttributeMetadata = new MetadataNormalizer().Normalize(snapshot
         [" "] = JsonValue.Create("blank")
     }
 });
-var ambiguousRootProperties = ambiguousRootAttributeMetadata["properties"]!.AsObject();
+var ambiguousRootProperties = ambiguousRootAttributeMetadata["properties"]?.AsObject() ?? [];
 Assert(!ambiguousRootProperties.ContainsKey("CUSTOM_CODE") &&
        !ambiguousRootProperties.ContainsKey("custom_code") &&
        !ambiguousRootProperties.ContainsKey(" PADDED") &&
        !ambiguousRootProperties.ContainsKey(" ") &&
-       ambiguousRootAttributeMetadata["quality"]?["metadata"]?.GetValue<string>() == "partial" &&
+       ambiguousRootAttributeMetadata["quality"]?["sections"]?["properties"]?["status"]?.GetValue<string>() == "partial" &&
        ambiguousRootAttributeMetadata["native"]?["attribute_property_coverage"]?["native_attribute_property_count"]?.GetValue<int>() == 0 &&
        ambiguousRootAttributeMetadata["native"]?["attribute_property_coverage"]?["native_attribute_native_only_count"]?.GetValue<int>() == 4 &&
        ambiguousRootAttributeMetadata["native"]?["unpromoted_attribute_properties"]?.AsArray().Count == 4 &&
@@ -145,6 +149,7 @@ Assert(!ambiguousRootProperties.ContainsKey("CUSTOM_CODE") &&
     "ambiguous or noncanonical root titles remain native-only rather than selecting an arbitrary property value");
 var typedAttributeMetadata = new MetadataNormalizer().Normalize(snapshot with
 {
+    Attributes = new Dictionary<string, JsonNode?> { ["TAKEN"] = JsonValue.Create("root") },
     TypedAttributes =
     [
         new NxAttribute("DB_PART_NO", "string", StringValue: "BRACKET-42"),
@@ -153,7 +158,7 @@ var typedAttributeMetadata = new MetadataNormalizer().Normalize(snapshot with
         new NxAttribute("RELEASED", "boolean", BooleanValue: true),
         new NxAttribute("DUPLICATE", "string", StringValue: "first"),
         new NxAttribute("duplicate", "string", StringValue: "second"),
-        new NxAttribute("native_units", "string", StringValue: "inch"),
+        new NxAttribute("taken", "string", StringValue: "typed"),
         new NxAttribute("UNSUPPORTED", "blob"),
         new NxAttribute(" PADDED_TYPED ", "string", StringValue: "native-only")
     ]
@@ -165,15 +170,13 @@ Assert(typedProperties["DB_PART_NO"]?.GetValue<string>() == "BRACKET-42" &&
        typedProperties["RELEASED"]?.GetValue<bool>() == true,
     "unambiguous scalar NX root attributes are promoted to generic metadata properties");
 Assert(!typedProperties.ContainsKey("DUPLICATE") &&
-       typedProperties["native_units"]?.GetValue<string>() == "millimeter" &&
+       typedProperties["TAKEN"]?.GetValue<string>() == "root" && !typedProperties.ContainsKey("taken") &&
        !typedProperties.ContainsKey("UNSUPPORTED") &&
        !typedProperties.ContainsKey(" PADDED_TYPED ") &&
-       typedAttributeMetadata["quality"]?["metadata"]?.GetValue<string>() == "partial" &&
+       typedAttributeMetadata["quality"]?["sections"]?["properties"]?["status"]?.GetValue<string>() == "partial" &&
        typedAttributeMetadata["quality"]?["warnings"]?.AsArray().Count(item =>
-           item?.GetValue<string>().Contains("Typed NX attribute") == true) == 4,
-    "ambiguous, reserved, unsupported, and noncanonical typed attributes remain native-only evidence and make metadata partial");
-Assert(typedAttributeMetadata["native"]?["attributes"]?.AsArray().Count == 9,
-    "all typed attributes remain preserved in native evidence after property promotion");
+           item?["text"]?.GetValue<string>().Contains("Typed NX attribute") == true) == 4,
+    "ambiguous, repeated, unsupported, and noncanonical typed attributes remain native-only evidence and make metadata partial");
 Assert(typedAttributeMetadata["native"]?["promoted_attribute_properties"]?[0]?["property"]?.GetValue<string>() == "DB_PART_NO" &&
        typedAttributeMetadata["native"]?["promoted_attribute_properties"]?[1]?["unit"]?.GetValue<string>() == "Kilogram" &&
        typedAttributeMetadata["native"]?["promoted_attribute_properties"]?.AsArray().Count == 4 &&
@@ -254,16 +257,16 @@ AssertInvalid(() => new MetadataNormalizer().Normalize(snapshot with { DrawingSh
     new NxDrawingSheet("sheet", "A", 1, 1, 1, 0), new NxDrawingSheet("sheet", "B", 2, 1, 1, 0)] }),
     "duplicate drawing sheet identity rejected");
 Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = snapshot.Physical! with { Bounds = null } })
-    ["quality"]?["geometry"]?.GetValue<string>() == "partial", "missing bounds do not claim complete geometry");
+    ["quality"]?["sections"]?["geometry"]?["status"]?.GetValue<string>() == "partial", "missing bounds do not claim complete geometry");
 Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = snapshot.Physical! with { VolumeMm3 = null } })
-    ["quality"]?["geometry"]?.GetValue<string>() == "partial", "missing volume does not claim complete geometry");
+    ["quality"]?["sections"]?["geometry"]?["status"]?.GetValue<string>() == "partial", "missing volume does not claim complete geometry");
 Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = snapshot.Physical! with { SurfaceAreaMm2 = null } })
-    ["quality"]?["geometry"]?.GetValue<string>() == "partial", "missing area does not claim complete geometry");
+    ["quality"]?["sections"]?["geometry"]?["status"]?.GetValue<string>() == "partial", "missing area does not claim complete geometry");
 Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = snapshot.Physical! with { DensityKgM3 = null } })
-    ["quality"]?["physical"]?.GetValue<string>() == "partial", "missing density does not claim complete physical evidence");
+    ["quality"]?["sections"]?["physical"]?["status"]?.GetValue<string>() == "partial", "missing density does not claim complete physical evidence");
 Assert(new MetadataNormalizer().Normalize(snapshot with { Features = [],
     Warnings = ["features extraction was unavailable: fixture failure"] })
-    ["quality"]?["features"]?.GetValue<string>() == "partial", "failed feature collection does not claim complete quality");
+    ["quality"]?["sections"]?["features"]?["status"]?.GetValue<string>() == "partial", "failed feature collection does not claim complete quality");
 var largeCenter = new Bounds3(new Point3(double.MaxValue / 2, 0, 0), new Point3(double.MaxValue, 1, 1)).Center;
 Assert(double.IsFinite(largeCenter.XMm), "bounds center avoids addition overflow");
 var preview = PreviewManifestBuilder.Build(snapshot with
@@ -305,9 +308,12 @@ var hiddenPreview = PreviewManifestBuilder.Build(snapshot with
 });
 Assert(hiddenPreview["items"]?[1]?["display"]?["visible"]?.GetValue<bool>() == false,
     "preview inherits hidden ancestor visibility even when children precede parents");
-Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = null })["quality"]?["warnings"]?.AsArray()
-    .Any(item => item?.GetValue<string>().Contains("zero placeholders") == true) == true,
-    "missing geometry placeholders are identified in warnings");
+var unmeasured = new MetadataNormalizer().Normalize(snapshot with { Physical = null });
+Assert(unmeasured["geometry"] is null && unmeasured["physical"] is null &&
+       unmeasured["quality"]?["sections"]?["geometry"]?["status"]?.GetValue<string>() == "unavailable",
+    "geometry that nobody measured is left out, not sent as zero");
+Assert(new MetadataNormalizer().Normalize(snapshot with { Physical = snapshot.Physical! with { VolumeMm3 = null } })
+    ["geometry"]?.AsObject().ContainsKey("volume_mm3") == false, "a missing volume is left out");
 AssertInvalid(() => PreviewManifestBuilder.Build(snapshot with
 {
     Occurrences = [snapshot.Occurrences[0] with { ParentId = "missing" }]
@@ -326,7 +332,9 @@ var unassignedDrawing = new MetadataNormalizer().Normalize(snapshot with
     UnassignedDrawingEntities = [new NxUnassignedDrawingEntity("unplaced-note", "note", "Native note text")]
 });
 Assert(unassignedDrawing["native"]?["unassigned_drawing_entities"]?[0]?["text"]?.GetValue<string>() == "Native note text" &&
-       unassignedDrawing["drawings"]?[0]?["entities"]?.AsArray().Count == 0,
+       unassignedDrawing["drawings"]?[0]?["entities"] is null &&
+       unassignedDrawing["identity"]?["kind"]?.GetValue<string>() == "drawing" &&
+       unassignedDrawing["quality"]?["sections"]?["drawings"]?["status"]?.GetValue<string>() == "partial",
     "native unassigned annotation text is retained without inventing a normalized sheet association");
 var bundleParent = snapshot.Occurrences[0] with
 {
@@ -403,23 +411,22 @@ Assert(orderedOccurrences[0].SiblingOrder == 0 && orderedOccurrences[1].SiblingO
        orderedOccurrences[2].SiblingOrder == 0,
     "assembly graph preserves native sibling order as explicit occurrence evidence");
 var orderedMetadata = new MetadataNormalizer().Normalize(snapshot with { Occurrences = orderedOccurrences });
-Assert(orderedMetadata["assembly"]?["components"]?[0]?["occurrence_order"]?.GetValue<int>() == 0 &&
-       orderedMetadata["assembly"]?["components"]?[1]?["occurrence_order"]?.GetValue<int>() == 1 &&
-       orderedMetadata["native"]?["occurrences"]?[2]?["sibling_order"]?.GetValue<int>() == 0,
+Assert(orderedMetadata["assembly"]?["components"]?[0]?["order"]?.GetValue<int>() == 0 &&
+       orderedMetadata["assembly"]?["components"]?[1]?["order"]?.GetValue<int>() == 1 &&
+       orderedMetadata["assembly"]?["components"]?[2]?["order"]?.GetValue<int>() == 0,
     "normalized metadata retains explicit occurrence sibling order");
 Assert(orderedMetadata["assembly"]?["components"]?[2]?["load_diagnostic"]?.GetValue<string>() ==
-       "Prototype was not readable in the reconstructed package workspace." &&
-       orderedMetadata["native"]?["occurrences"]?[2]?["load_diagnostic"]?.GetValue<string>() ==
        "Prototype was not readable in the reconstructed package workspace.",
-    "missing occurrence load diagnostics remain scoped through normalized and native evidence");
+    "missing occurrence load diagnostics stay with their placement");
 Assert(orderedOccurrences[0].PrototypeId == orderedOccurrences[1].PrototypeId &&
        orderedOccurrences[0].Id != orderedOccurrences[1].Id,
     "repeated prototype placements retain distinct occurrence identities");
 var groupedMetadata = new MetadataNormalizer().Normalize(snapshot with { Occurrences = [repeatedOne, repeatedTwo] });
 Assert(groupedMetadata["assembly"]?["components"]?.AsArray().Count == 2 &&
-       groupedMetadata["assembly"]?["component_groups"]?[0]?["quantity"]?.GetValue<int>() == 2 &&
-       groupedMetadata["assembly"]?["component_groups"]?[0]?["occurrence_ids"]?.AsArray().Count == 2,
-    "per-parent prototype grouping counts repeated placements without flattening occurrences");
+       groupedMetadata["assembly"]?["definitions"]?.AsArray().Count == 1 &&
+       groupedMetadata["assembly"]?["components"]?[0]?["definition_id"]?.GetValue<string>() ==
+       groupedMetadata["assembly"]?["components"]?[1]?["definition_id"]?.GetValue<string>(),
+    "repeated placements share one definition without flattening occurrences");
 var revisionSeparatedMetadata = new MetadataNormalizer().Normalize(snapshot with
 {
     Occurrences =
@@ -428,13 +435,13 @@ var revisionSeparatedMetadata = new MetadataNormalizer().Normalize(snapshot with
         repeatedTwo with { PartNumber = "GEAR", Revision = "B" }
     ]
 });
-Assert(revisionSeparatedMetadata["assembly"]?["component_groups"]?.AsArray().Count == 2 &&
-       revisionSeparatedMetadata["assembly"]?["component_groups"]?[0]?["part_number"]?.GetValue<string>() == "GEAR" &&
-       revisionSeparatedMetadata["assembly"]?["component_groups"]?[0]?["revision"]?.GetValue<string>() == "A" &&
-       revisionSeparatedMetadata["assembly"]?["component_groups"]?[1]?["revision"]?.GetValue<string>() == "B" &&
-       revisionSeparatedMetadata["assembly"]?["component_groups"]?[0]?["quantity"]?.GetValue<int>() == 1 &&
-       revisionSeparatedMetadata["assembly"]?["component_groups"]?[1]?["quantity"]?.GetValue<int>() == 1,
-    "component groups never aggregate placements that reference different explicit revisions");
+Assert(revisionSeparatedMetadata["assembly"]?["definitions"]?.AsArray().Count == 2 &&
+       revisionSeparatedMetadata["assembly"]?["definitions"]?[0]?["revision"]?.GetValue<string>() == "A" &&
+       revisionSeparatedMetadata["assembly"]?["definitions"]?[1]?["revision"]?.GetValue<string>() == "B" &&
+       revisionSeparatedMetadata["assembly"]?["definitions"]?[1]?["part_number"]?.GetValue<string>() == "GEAR" &&
+       revisionSeparatedMetadata["assembly"]?["components"]?[1]?["definition_id"]?.GetValue<string>() ==
+       revisionSeparatedMetadata["assembly"]?["definitions"]?[1]?["id"]?.GetValue<string>(),
+    "placements with different explicit revisions never share a definition");
 Assert(orderedOccurrences[2].LoadState == "missing" &&
        orderedOccurrences[2].Arrangement == "Service" &&
        orderedOccurrences[1].ReferenceSet == "MODEL",
@@ -447,8 +454,10 @@ var subassemblyMetadata = new MetadataNormalizer().Normalize(snapshot with
         nestedMissing with { Id = "occ:suppressed-subassembly", DocumentKind = "subassembly", Suppressed = true }
     ]
 });
-Assert(subassemblyMetadata["assembly"]?["subassembly_count"]?.GetValue<int>() == 1,
-    "subassembly count uses explicit kind, excluding nested parts and suppressed subassemblies");
+Assert(subassemblyMetadata["assembly"]?["definitions"]?.AsArray()
+           .Count(item => item?["kind"]?.GetValue<string>() == "assembly") == 2 &&
+       subassemblyMetadata["assembly"]?["components"]?[1]?["parent_id"]?.GetValue<string>() == repeatedOne.Id,
+    "subassemblies use the explicit kind, and nested parts keep their parent");
 AssertInvalid(() => NxAssemblyGraph.Build([new NxOccurrenceEvidence(repeatedOne, -1)]),
     "negative native sibling order rejected");
 AssertInvalid(() => NxAssemblyGraph.Validate([repeatedOne with { SiblingOrder = -1 }]),
@@ -593,18 +602,20 @@ var richSnapshot = snapshot with
 };
 var richMetadata = new MetadataNormalizer().Normalize(richSnapshot);
 Assert(richMetadata["geometry"]?["topology"]?["solid_count"]?.GetValue<int>() == 2, "topology retained");
-Assert(richMetadata["native"]?["attributes"]?[0]?["string_value"]?.GetValue<string>() == "ASM-100", "typed attribute retained");
+Assert(richMetadata["geometry"]?["topology"]?["sheet_body_count"]?.GetValue<int>() == 1 &&
+       richMetadata["geometry"]?["topology"]?["shell_count"] is null, "sheet bodies are not counted as shells");
+Assert(richMetadata["properties"]?["DB_PART_NO"]?.GetValue<string>() == "ASM-100", "typed attribute retained");
 Assert(richMetadata["native"]?["bodies"]?[0]?["physical"]?["material"]?.GetValue<string>() == "Aluminum", "body evidence retained");
-Assert(richMetadata["native"]?["pmi"]?[0]?["type"]?.GetValue<string>() == "GDT", "PMI retained");
-Assert(richMetadata["assembly"]?["components"]?[0]?["mass_kg"]?.GetValue<double>() == .08, "component physical evidence normalized");
-Assert(richMetadata["native"]?["occurrences"]?[0]?["typed_attributes"]?[0]?["title"]?.GetValue<string>() == "COMPONENT_REV",
-    "occurrence attributes remain scoped to their native placement evidence");
-Assert(richMetadata["assembly"]?["components"]?[0]?["representation_mode"]?.GetValue<string>() == "Exact" &&
-       richMetadata["native"]?["occurrences"]?[0]?["representation_mode"]?.GetValue<string>() == "Exact",
-    "component representation mode remains occurrence evidence");
-Assert(richMetadata["assembly"]?["components"]?[0]?["position_status"]?.GetValue<string>() == "FullyConstrained" &&
-       richMetadata["native"]?["occurrences"]?[0]?["position_status"]?.GetValue<string>() == "FullyConstrained",
-    "component position status remains occurrence evidence");
+Assert(richMetadata["pmi"]?[0]?["type"]?.GetValue<string>() == "GDT" && richMetadata["pmi"]?[0]?["value"]?.GetValue<double>() == .1 &&
+       richMetadata["native"]?["pmi"] is null, "PMI is in its section only");
+Assert(richMetadata["assembly"]?["definitions"]?[0]?["mass_kg"]?.GetValue<double>() == .08 &&
+       richMetadata["assembly"]?["definitions"]?[0]?["material"]?.GetValue<string>() == "Steel" &&
+       richMetadata["assembly"]?["definitions"]?[0]?["kind"]?.GetValue<string>() == "part", "component physical evidence normalized");
+Assert(richMetadata["assembly"]?["definitions"]?[0]?["properties"] is null && richMetadata["native"]?["occurrences"] is null,
+    "attributes of a placement do not become attributes of the part");
+Assert(richMetadata["assembly"]?["components"]?[0]?["representation"]?.GetValue<string>() == "Exact" &&
+       richMetadata["assembly"]?["components"]?[0]?["position_status"]?.GetValue<string>() == "FullyConstrained",
+    "component representation and position status remain occurrence evidence");
 
 AssertInvalid(() => new MetadataNormalizer().Normalize(snapshot with
 {

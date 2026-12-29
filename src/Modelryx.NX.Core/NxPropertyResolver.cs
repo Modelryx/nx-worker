@@ -58,9 +58,4 @@ public static class NxPropertyResolver
         UnassignedDrawingEntities = drawing.UnassignedDrawingEntities,
         Warnings = (model.Warnings ?? []).Concat(drawing.Warnings ?? []).Distinct().ToArray()
     };
-
-    public static JsonObject FeatureProperties(NxFeature feature)
-    {
-        return NxFeatureProperties.Normalize(feature);
-    }
 }
