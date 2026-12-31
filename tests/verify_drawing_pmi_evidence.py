@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from modelryx.metadata.engineering_validator import validate_engineering_metadata
-from modelryx.metadata.validator import validate_part_metadata
+from modelryx.metadata.version2 import validate_part_metadata_v2
 from pypdf import PdfReader
 
 parser = argparse.ArgumentParser()
@@ -256,7 +256,7 @@ for document in expected["documents"]:
     metadata = json.loads(
         (output / "part-metadata.json").read_text(encoding="utf-8-sig")
     )
-    validate_part_metadata(metadata)
+    validate_part_metadata_v2(metadata)
     validate_engineering_metadata(metadata)
     check(
         True,

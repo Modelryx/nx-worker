@@ -1,189 +1,204 @@
 using System.Reflection;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Modelryx.NX.Core;
 
+/// <summary>
+/// Writes PartMetadata 2.0. What NX did not say is left out, never sent as zero or null.
+/// Lengths are in mm, angles in degrees and mass in kg.
+/// </summary>
 public sealed class MetadataNormalizer
 {
+    public const string SchemaVersion = "2.0";
+    private const int MaxAnnotations = 5000;
+    private const int MaxNativeBytes = 256 * 1024;
+
     public JsonObject Normalize(NxSnapshot snapshot)
     {
         snapshot = NxPropertyResolver.ResolveIdentity(snapshot);
         Validate(snapshot);
-        var assembly = snapshot.DocumentType.Equals("assembly", StringComparison.OrdinalIgnoreCase);
-        var drawing = snapshot.DocumentType.Equals("drawing", StringComparison.OrdinalIgnoreCase);
-        var warnings = new JsonArray((snapshot.Warnings ?? []).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
-        if (snapshot.UnassignedDrawingEntities is { Count: > 0 } unassignedEntities)
-            warnings.Add($"{unassignedEntities.Count} drawing annotation(s) lack a verified sheet association and remain native-only evidence.");
-        var unresolved = snapshot.Occurrences.Count(item => !IsResolved(item.LoadState));
-        var unavailableReferenceModes = assembly
-            ? snapshot.Occurrences.Count(item => item.ReferenceOnly is null || item.Substitute is null)
-            : 0;
-        if (unresolved > 0)
-            warnings.Add($"{unresolved} NX occurrence(s) have an unresolved or unloaded prototype.");
-        if (unavailableReferenceModes > 0)
-            warnings.Add($"Reference-only or substitute mode was unavailable for {unavailableReferenceModes} NX occurrence(s).");
-        if (!drawing && snapshot.Physical is null)
-            warnings.Add("NX physical properties were unavailable.");
-        if (!drawing && (snapshot.Physical?.Bounds is null || snapshot.Physical.VolumeMm3 is null || snapshot.Physical.SurfaceAreaMm2 is null))
-            warnings.Add("Missing geometry values are represented by schema-required zero placeholders; consult geometry quality.");
+        var assembly = snapshot.DocumentType == "assembly";
+        var drawing = snapshot.DocumentType == "drawing";
+        var physical = snapshot.Physical;
+        var bounds = physical?.Bounds;
+        var unassigned = snapshot.UnassignedDrawingEntities?.Count ?? 0;
+        var unresolved = snapshot.Occurrences.Count(item => !AssemblyMetadata.IsResolved(item.LoadState));
+        var unknownModes = assembly ? snapshot.Occurrences.Count(item => item.ReferenceOnly is null || item.Substitute is null) : 0;
+        var measured = bounds is not null && physical!.VolumeMm3 is not null && physical.SurfaceAreaMm2 is not null;
+        var attributes = NxAttributeProperties.Promote(snapshot.Attributes, snapshot.TypedAttributes);
+        var native = Native(snapshot, attributes);
 
-        var bounds = snapshot.Physical?.Bounds;
-        var featureSummary = new JsonObject();
-        foreach (var group in snapshot.Features.Where(item => !item.Suppressed)
-                     .Select(item => FeatureKey(item.Type)).Where(item => item is not null).GroupBy(item => item!))
-            featureSummary[$"{group.Key}_count"] = group.Count();
-
-        var properties = new JsonObject
+        var texts = new List<string>(snapshot.Warnings ?? []);
+        if (unassigned > 0)
+            texts.Add($"{unassigned} drawing annotation(s) lack a verified sheet association and remain native-only evidence.");
+        if (unresolved > 0) texts.Add($"{unresolved} NX occurrence(s) have an unresolved or unloaded prototype.");
+        if (unknownModes > 0) texts.Add($"Reference-only or substitute mode was unavailable for {unknownModes} NX occurrence(s).");
+        if (!drawing && physical is null) texts.Add("NX physical properties were unavailable.");
+        else if (!drawing && !measured) texts.Add("The size, volume or surface area of the NX geometry is missing.");
+        if (snapshot.Pmi?.Count > MaxAnnotations)
+            texts.Add($"The PMI list was limited to {MaxAnnotations} entries. The native snapshot has all records.");
+        texts.AddRange(attributes.Warnings);
+        if (Encoding.UTF8.GetByteCount(native.ToJsonString()) > MaxNativeBytes)
         {
-            ["document_type"] = snapshot.DocumentType,
-            ["native_units"] = snapshot.Units,
-            ["active_reference_set"] = snapshot.ActiveReferenceSet,
-            ["active_arrangement"] = snapshot.ActiveArrangement
-        };
-        if (!string.IsNullOrWhiteSpace(snapshot.ActiveArrangement)) properties["configuration"] = snapshot.ActiveArrangement;
-        var nativeAttributeCount = snapshot.Attributes?.Count ?? 0;
-        var reservedPropertyNames = properties.Select(property => property.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var nativeOnlyAttributes = PromoteRootAttributes(snapshot.Attributes, properties, reservedPropertyNames, warnings);
-        var typedAttributePromotion = PromoteTypedAttributes(snapshot.TypedAttributes, properties, warnings);
+            texts.Add("The diagnostic data was too large and left out. The native snapshot still has it.");
+            native = new JsonObject { ["document_type"] = snapshot.DocumentType };
+        }
+        var warnings = texts.Select(MetadataJson.Warning).ToArray();
+        bool Warned(string section) => warnings.Any(item => item["section"]?.GetValue<string>() == section);
 
-        var result = new JsonObject
+        var sections = new JsonObject
+        {
+            ["geometry"] = Status(drawing ? "not_applicable" : physical is null ? "unavailable" : measured ? "complete" : "partial"),
+            ["physical"] = Status(drawing ? "not_applicable" : physical?.MassKg is null || physical.DensityKgM3 is null ? "partial" : "complete"),
+            ["features"] = Status(drawing ? "not_applicable" : Warned("features") ? "partial" : "complete"),
+            ["assembly"] = Status(!assembly ? "not_applicable" : unresolved > 0 || unknownModes > 0 ? "partial" : "complete"),
+            ["properties"] = Status(attributes.RootOnly.Count > 0 || attributes.TypedOnly.Count > 0 ? "partial" : "complete")
+        };
+        // The worker does not read every kind of annotation, so it only says when something is missing.
+        if (unassigned > 0 || snapshot.DrawingSheets.Count > 0 && Warned("drawings")) sections["drawings"] = Status("partial");
+        if (Warned("pmi")) sections["pmi"] = Status("partial");
+
+        return MetadataJson.Filled(new JsonObject
         {
             ["schema"] = "modelryx.part-metadata",
-            ["schema_version"] = "1.0",
+            ["schema_version"] = SchemaVersion,
             ["source"] = new JsonObject
             {
                 ["system"] = "siemens_nx",
-                ["system_version"] = snapshot.SystemVersion,
+                ["system_version"] = MetadataJson.Cut(snapshot.SystemVersion),
                 ["worker"] = "modelryx-nx-worker",
                 ["worker_version"] = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "0.1.0",
-                ["extracted_at"] = DateTimeOffset.UtcNow.ToString("O")
+                ["extracted_at"] = DateTimeOffset.UtcNow.ToString("O"),
+                ["native_units"] = MetadataJson.Cut(snapshot.Units, 40)
             },
             ["identity"] = new JsonObject
             {
-                ["name"] = snapshot.DisplayName,
-                ["display_name"] = snapshot.DisplayName,
-                ["description"] = snapshot.Description,
-                ["kind"] = assembly ? "assembly" : drawing ? "unknown" : "part",
-                ["part_number"] = snapshot.PartNumber,
-                ["revision"] = snapshot.Revision
+                ["name"] = MetadataJson.Cut(snapshot.DisplayName, 2000),
+                ["display_name"] = MetadataJson.Cut(snapshot.DisplayName, 4000),
+                ["description"] = MetadataJson.Cut(snapshot.Description, 4000),
+                ["kind"] = snapshot.DocumentType,
+                ["part_number"] = MetadataJson.Cut(snapshot.PartNumber),
+                ["revision"] = MetadataJson.Cut(snapshot.Revision)
             },
-            ["geometry"] = new JsonObject
+            ["configurations"] = new JsonArray(Configuration("arrangement", snapshot.ActiveArrangement),
+                Configuration("reference_set", snapshot.ActiveReferenceSet)),
+            ["geometry"] = drawing || bounds is null ? null : new JsonObject
             {
-                ["bounding_box"] = Box(bounds),
-                ["center"] = Point(bounds?.Center ?? new Point3(0, 0, 0)),
-                ["shape"] = new JsonObject
-                {
-                    ["volume_mm3"] = Math.Max(0, snapshot.Physical?.VolumeMm3 ?? 0),
-                    ["surface_area_mm2"] = Math.Max(0, snapshot.Physical?.SurfaceAreaMm2 ?? 0)
-                }
+                ["bounding_box"] = Point(new Point3(bounds.Size.XMm, bounds.Size.YMm, bounds.Size.ZMm)),
+                ["center"] = Point(bounds.Center),
+                ["volume_mm3"] = physical!.VolumeMm3,
+                ["surface_area_mm2"] = physical.SurfaceAreaMm2,
+                ["topology"] = snapshot.Topology is { } topology ? Topology(topology) : null
             },
-            ["features"] = new JsonObject
+            ["physical"] = drawing || physical is null ? null : new JsonObject
             {
-                ["source"] = "history",
-                ["summary"] = featureSummary,
-                ["items"] = new JsonArray(snapshot.Features.Select(Feature).ToArray())
+                ["material"] = new JsonObject { ["name"] = MetadataJson.Cut(physical.Material) },
+                ["mass_kg"] = physical.MassKg,
+                ["density_kg_m3"] = physical.DensityKgM3,
+                ["center_of_mass"] = physical.CenterOfMass is { } center ? Point(center) : null
             },
-            ["parameters"] = new JsonArray(snapshot.Expressions.Select(Expression).ToArray()),
-            ["assembly"] = new JsonObject
+            ["features"] = snapshot.Features.Count == 0 ? null : new JsonObject
             {
-                ["is_assembly"] = assembly,
-                ["instance_count"] = snapshot.Occurrences.Count(item => !item.Suppressed),
-                ["unique_component_count"] = snapshot.Occurrences.Where(item => !item.Suppressed)
-                    .Select(item => item.PrototypeId).Distinct(StringComparer.Ordinal).Count(),
-                ["subassembly_count"] = snapshot.Occurrences.Count(item => !item.Suppressed &&
-                    string.Equals(item.DocumentKind, "subassembly", StringComparison.OrdinalIgnoreCase)),
-                ["components"] = new JsonArray(snapshot.Occurrences.Select(Component).ToArray()),
-                ["component_groups"] = ComponentGroups(snapshot.Occurrences)
+                ["source"] = "history", ["items"] = MetadataJson.Array(snapshot.Features, Feature)
             },
-            ["properties"] = properties,
-            ["quality"] = new JsonObject
-            {
-                ["geometry"] = drawing ? "not_applicable" : snapshot.Physical is null ? "unavailable" :
-                    bounds is null || snapshot.Physical.VolumeMm3 is null || snapshot.Physical.SurfaceAreaMm2 is null ? "partial" : "complete",
-                ["physical"] = drawing ? "not_applicable" : snapshot.Physical?.MassKg is null || snapshot.Physical.DensityKgM3 is null ? "partial" : "complete",
-                ["features"] = drawing ? "not_applicable" : (snapshot.Warnings ?? []).Any(warning =>
-                    warning?.StartsWith("features extraction was unavailable:", StringComparison.OrdinalIgnoreCase) == true ||
-                    warning?.StartsWith("Feature detail extraction was unavailable", StringComparison.OrdinalIgnoreCase) == true ||
-                    warning?.StartsWith("feature '", StringComparison.OrdinalIgnoreCase) == true ||
-                    warning?.StartsWith("expressions for feature '", StringComparison.OrdinalIgnoreCase) == true)
-                    ? "partial" : "complete",
-                ["assembly"] = assembly ? unresolved > 0 || unavailableReferenceModes > 0 ? "partial" : "complete" : "not_applicable",
-                ["metadata"] = nativeOnlyAttributes.Count > 0 || typedAttributePromotion.NativeOnly.Count > 0 ||
-                    snapshot.UnassignedDrawingEntities is { Count: > 0 } ? "partial" : "complete",
-                ["warnings"] = warnings
-            },
-            ["native"] = new JsonObject
-            {
-                ["document_type"] = snapshot.DocumentType,
-                ["nxopen_version"] = snapshot.NxOpenVersion,
-                ["active_reference_set"] = snapshot.ActiveReferenceSet,
-                ["active_arrangement"] = snapshot.ActiveArrangement,
-                ["work_part"] = snapshot.WorkPart,
-                ["display_part"] = snapshot.DisplayPart,
-                ["root_attributes"] = RootAttributes(snapshot.Attributes),
-                ["attributes"] = new JsonArray((snapshot.TypedAttributes ?? []).Select(Attribute).ToArray()),
-                ["promoted_attribute_properties"] = new JsonArray(typedAttributePromotion.Promoted.Select(PromotedAttribute).ToArray()),
-                ["unpromoted_attribute_properties"] = new JsonArray(nativeOnlyAttributes.Concat(typedAttributePromotion.NativeOnly)
-                    .Select(NativeOnlyAttributeJson).ToArray()),
-                ["attribute_property_coverage"] = new JsonObject
-                {
-                    ["native_attribute_count"] = nativeAttributeCount,
-                    ["native_attribute_property_count"] = nativeAttributeCount - nativeOnlyAttributes.Count,
-                    ["native_attribute_native_only_count"] = nativeOnlyAttributes.Count,
-                    ["typed_attribute_count"] = snapshot.TypedAttributes?.Count ?? 0,
-                    ["typed_attribute_property_count"] = typedAttributePromotion.Promoted.Count,
-                    ["typed_attribute_native_only_count"] = typedAttributePromotion.NativeOnly.Count
-                },
-                ["bodies"] = new JsonArray((snapshot.Bodies ?? []).Select(Body).ToArray()),
-                ["expressions"] = new JsonArray(snapshot.Expressions.Select(NativeExpression).ToArray()),
-                ["pmi"] = new JsonArray((snapshot.Pmi ?? []).Select(Pmi).ToArray()),
-                ["occurrences"] = new JsonArray(snapshot.Occurrences.Select(Occurrence).ToArray()),
-                ["drawing_sheets"] = new JsonArray(snapshot.DrawingSheets.Select(Sheet).ToArray())
-            }
-        };
-
-        if (snapshot.Occurrences.Any(item => item.Bom is not null))
-            result["native"]!["bom_views"] = NxBomBuilder.Build(snapshot.Occurrences);
-        if (snapshot.Topology is not null)
-            result["geometry"]!["topology"] = Topology(snapshot.Topology);
-        if (snapshot.License is not null)
-            result["native"]!["license"] = License(snapshot.License);
-
-        if (!assembly)
-            result["assembly"]!.AsObject().Remove("component_groups");
-
-        if (snapshot.Physical is not null)
+            ["parameters"] = MetadataJson.Array(snapshot.Expressions, Expression),
+            ["pmi"] = MetadataJson.Array((snapshot.Pmi ?? []).Take(MaxAnnotations), AnnotationMetadata.Pmi),
+            ["drawings"] = snapshot.DrawingSheets.Count == 0 ? null : new JsonArray(Drawing(snapshot)),
+            ["assembly"] = snapshot.Occurrences.Count == 0 ? null : AssemblyMetadata.Build(snapshot.Occurrences),
+            ["properties"] = attributes.Properties,
+            ["native"] = native
+        }, new JsonObject
         {
-            var physical = new JsonObject();
-            if (!string.IsNullOrWhiteSpace(snapshot.Physical.Material))
-                physical["material"] = new JsonObject { ["name"] = snapshot.Physical.Material, ["normalized_name"] = snapshot.Physical.Material };
-            if (snapshot.Physical.MassKg is not null) physical["mass_kg"] = snapshot.Physical.MassKg;
-            if (snapshot.Physical.DensityKgM3 is not null) physical["density_kg_m3"] = snapshot.Physical.DensityKgM3;
-            if (snapshot.Physical.CenterOfMass is not null) physical["center_of_mass"] = Point(snapshot.Physical.CenterOfMass);
-            result["physical"] = physical;
-        }
+            // Always there, also when it is empty.
+            ["quality"] = new JsonObject { ["sections"] = sections, ["warnings"] = new JsonArray(warnings) }
+        });
+    }
 
-        if (drawing || snapshot.DrawingSheets.Count > 0)
-            result["native"]!["drawing_entities"] = new JsonArray((snapshot.DrawingEntities ?? []).Select(DrawingEntity).ToArray());
-        if (snapshot.HasOwnGeometry) result["native"]!["has_own_geometry"] = true;
-        if (snapshot.UnassignedDrawingEntities is { Count: > 0 } unassigned)
-            result["native"]!["unassigned_drawing_entities"] = new JsonArray(unassigned.Select(item => (JsonNode?)new JsonObject
-            {
-                ["stable_id"] = item.Id, ["type"] = item.Type, ["text"] = item.Text,
-                ["properties"] = item.Properties?.DeepClone() ?? new JsonObject()
-            }).ToArray());
-        if (snapshot.DrawingSheets.Count > 0)
-            result["drawings"] = new JsonArray(new JsonObject
-            {
-                ["stable_id"] = "nx-drawing",
-                ["filename"] = snapshot.SourceFilename,
-                ["mime_type"] = null,
-                ["page_count"] = snapshot.DrawingSheets.Count,
-                ["worker_contract_version"] = "nx-drawing-v1",
-                ["sections"] = new JsonArray(),
-                ["entities"] = new JsonArray((snapshot.DrawingEntities ?? []).Select(DrawingEntity).ToArray())
-            });
+    private static JsonObject Status(string value) => new() { ["status"] = value };
+
+    private static JsonObject? Configuration(string kind, string? active) => string.IsNullOrWhiteSpace(active) ? null
+        : new JsonObject { ["kind"] = kind, ["active"] = MetadataJson.Cut(active) };
+
+    private static JsonObject Feature(NxFeature value) => new()
+    {
+        ["id"] = MetadataJson.Cut(value.Id, 2000),
+        ["name"] = MetadataJson.Cut(value.Name),
+        ["type"] = FeatureType(value.Type),
+        ["operation"] = FeatureKey(value.Type) is "hole" or "pocket" || value.Type.Contains("slot", StringComparison.OrdinalIgnoreCase) ? "cut"
+            : value.Type.Contains("boss", StringComparison.OrdinalIgnoreCase) ? "add" : null,
+        ["suppressed"] = value.Suppressed,
+        ["native_type"] = MetadataJson.Cut(value.Type),
+        ["properties"] = MetadataJson.Properties(NxFeatureProperties.Normalize(value))
+    };
+
+    private static JsonObject Expression(NxExpression value)
+    {
+        var result = new JsonObject
+        {
+            ["name"] = MetadataJson.Cut(value.Name, 2000),
+            ["text"] = MetadataJson.Cut(value.TextValue ?? value.BooleanValue switch { true => "true", false => "false", null => null }, 4000),
+            ["expression"] = MetadataJson.Cut(value.Formula, 4000),
+            ["role"] = value.IsUserExpression ? "user" : "model"
+        };
+        MetadataJson.Measure(result, value.Value, value.Unit);
         return result;
+    }
+
+    private static JsonObject Drawing(NxSnapshot snapshot)
+    {
+        var title = new JsonObject();
+        // A field that differs between sheets has no value for the whole drawing. The cells are entities of their own sheet.
+        foreach (var field in snapshot.DrawingSheets.SelectMany(sheet => sheet.TitleBlockAttributes ?? new Dictionary<string, JsonNode?>())
+                     .Where(pair => !string.IsNullOrWhiteSpace(pair.Value?.ToString())).GroupBy(pair => pair.Key, pair => pair.Value!.ToString()))
+            if (field.Distinct(StringComparer.Ordinal).Count() == 1) title[field.Key] = MetadataJson.Cut(field.First(), 4000);
+        return new JsonObject
+        {
+            ["id"] = "nx-drawing",
+            ["filename"] = MetadataJson.Cut(snapshot.SourceFilename),
+            ["page_count"] = snapshot.DrawingSheets.Count,
+            ["sheets"] = MetadataJson.Array(snapshot.DrawingSheets, sheet => new JsonObject
+            {
+                ["id"] = MetadataJson.Cut(sheet.Id, 2000), ["name"] = MetadataJson.Cut(sheet.Name), ["page"] = sheet.Page,
+                ["width_mm"] = sheet.WidthMm, ["height_mm"] = sheet.HeightMm, ["view_count"] = sheet.ViewCount
+            }),
+            ["title_block"] = title,
+            ["entities"] = MetadataJson.Array(snapshot.DrawingEntities ?? [], AnnotationMetadata.DrawingEntity),
+            ["tolerances_complete"] = AnnotationMetadata.TolerancesComplete(snapshot)
+        };
+    }
+
+    /// <summary>For diagnosis only. The server does not read it, and the native snapshot has every record.</summary>
+    private static JsonObject Native(NxSnapshot snapshot, NxAttributePromotion attributes)
+    {
+        var rootCount = snapshot.Attributes?.Count ?? 0;
+        return new JsonObject
+        {
+            ["document_type"] = snapshot.DocumentType,
+            ["nxopen_version"] = snapshot.NxOpenVersion,
+            ["work_part"] = snapshot.WorkPart,
+            ["display_part"] = snapshot.DisplayPart,
+            ["license"] = snapshot.License is { } license ? License(license) : null,
+            ["has_own_geometry"] = snapshot.HasOwnGeometry ? true : null,
+            ["bom_policy"] = snapshot.Occurrences.Any(item => item.Bom is not null) ? NxBomBuilder.Policy : null,
+            ["bodies"] = MetadataJson.Array(snapshot.Bodies ?? [], Body),
+            // The contract has no unit for a custom property, so the types and units are here.
+            ["promoted_attribute_properties"] = MetadataJson.Array(attributes.Promoted, PromotedAttribute),
+            ["unpromoted_attribute_properties"] = MetadataJson.Array(attributes.RootOnly.Concat(attributes.TypedOnly), NativeOnlyAttributeJson),
+            ["attribute_property_coverage"] = new JsonObject
+            {
+                ["native_attribute_count"] = rootCount,
+                ["native_attribute_property_count"] = rootCount - attributes.RootOnly.Count,
+                ["native_attribute_native_only_count"] = attributes.RootOnly.Count,
+                ["typed_attribute_count"] = snapshot.TypedAttributes?.Count ?? 0,
+                ["typed_attribute_property_count"] = attributes.Promoted.Count,
+                ["typed_attribute_native_only_count"] = attributes.TypedOnly.Count
+            },
+            ["unassigned_drawing_entities"] = MetadataJson.Array(snapshot.UnassignedDrawingEntities ?? [], item => new JsonObject
+            {
+                ["id"] = item.Id, ["type"] = item.Type, ["text"] = item.Text, ["properties"] = item.Properties?.DeepClone()
+            })
+        };
     }
 
     private static void Validate(NxSnapshot snapshot)
@@ -294,239 +309,29 @@ public sealed class MetadataNormalizer
         };
     }
 
-    private static IReadOnlyList<NativeOnlyAttribute> PromoteRootAttributes(IReadOnlyDictionary<string, JsonNode?>? attributes,
-        JsonObject properties, IReadOnlySet<string> reservedPropertyNames, JsonArray warnings)
-    {
-        if (attributes is null) return [];
-        var nativeOnly = new List<NativeOnlyAttribute>();
-        foreach (var group in attributes.GroupBy(pair => pair.Key.Trim(), StringComparer.OrdinalIgnoreCase))
-        {
-            var pair = group.First();
-            if (group.Skip(1).Any())
-            {
-                nativeOnly.AddRange(group.Select(item => new NativeOnlyAttribute("root", item.Key, null,
-                    "duplicate_title", null, null)));
-                warnings.Add($"Native attribute '{pair.Key}' has multiple case-insensitive or whitespace-normalized names and remains native evidence.");
-                continue;
-            }
-            if (string.IsNullOrWhiteSpace(pair.Key))
-            {
-                nativeOnly.Add(new NativeOnlyAttribute("root", pair.Key, null, "invalid_title", null, null));
-                warnings.Add("Native attribute has a blank title and remains native evidence.");
-                continue;
-            }
-            if (!string.Equals(pair.Key, pair.Key.Trim(), StringComparison.Ordinal))
-            {
-                nativeOnly.Add(new NativeOnlyAttribute("root", pair.Key, null, "noncanonical_title", null, null));
-                warnings.Add($"Native attribute '{pair.Key}' has leading or trailing whitespace and remains native evidence.");
-                continue;
-            }
-            if (properties.Any(property => property.Key.Equals(pair.Key, StringComparison.OrdinalIgnoreCase)))
-            {
-                var reason = reservedPropertyNames.Contains(pair.Key) ? "reserved_property_collision" : "property_name_collision";
-                nativeOnly.Add(new NativeOnlyAttribute("root", pair.Key, null, reason, null, null));
-                warnings.Add($"Native attribute '{pair.Key}' conflicts with a normalized metadata property; raw snapshot retains it.");
-                continue;
-            }
-            properties[pair.Key] = CopyScalar(pair.Value);
-        }
-        return nativeOnly;
-    }
-
-    private static TypedAttributePromotion PromoteTypedAttributes(IReadOnlyList<NxAttribute>? attributes, JsonObject properties,
-        JsonArray warnings)
-    {
-        if (attributes is null) return new([], []);
-        var promoted = new List<PromotedNxAttribute>();
-        var nativeOnly = new List<NativeOnlyAttribute>();
-        foreach (var group in attributes.GroupBy(attribute => attribute.Title.Trim(), StringComparer.OrdinalIgnoreCase))
-        {
-            var attribute = group.First();
-            if (group.Any(item => item.IsArray || item.ArrayIndex is >= 0))
-            {
-                var entries = group.OrderBy(item => item.ArrayIndex).ToArray();
-                var values = entries.Select(TypedAttributeValue).ToArray();
-                if (entries.Select((item, index) => item.ArrayIndex == index).All(value => value) &&
-                    (values.All(value => value is JsonValue scalar && scalar.TryGetValue<string>(out _)) ||
-                     values.All(value => value is JsonValue scalar && (scalar.TryGetValue<double>(out _) || scalar.TryGetValue<int>(out _)))) &&
-                    entries.All(item => item.Category == attribute.Category && item.Unit == attribute.Unit) &&
-                    string.Equals(attribute.Title, attribute.Title.Trim(), StringComparison.Ordinal) &&
-                    !properties.Any(pair => pair.Key.Equals(attribute.Title, StringComparison.OrdinalIgnoreCase)))
-                {
-                    properties[attribute.Title] = new JsonArray(values);
-                    promoted.AddRange(entries.Select(item => new PromotedNxAttribute(item.Title, item.ValueType, item.Unit, item.Category)));
-                }
-                else
-                {
-                    nativeOnly.AddRange(entries.Select(item => new NativeOnlyAttribute("typed", item.Title, item.ValueType,
-                        "ambiguous_array", item.Unit, item.Category)));
-                    warnings.Add($"Typed NX array '{attribute.Title}' has ambiguous indices or values and remains native evidence.");
-                }
-                continue;
-            }
-            if (group.Skip(1).Any())
-            {
-                nativeOnly.AddRange(group.Select(item => new NativeOnlyAttribute("typed", item.Title, item.ValueType,
-                    "duplicate_title", item.Unit, item.Category)));
-                warnings.Add($"Typed NX attribute '{attribute.Title}' has multiple values and remains native evidence.");
-                continue;
-            }
-            if (!string.Equals(attribute.Title, attribute.Title.Trim(), StringComparison.Ordinal))
-            {
-                nativeOnly.Add(new NativeOnlyAttribute("typed", attribute.Title, attribute.ValueType,
-                    "noncanonical_title", attribute.Unit, attribute.Category));
-                warnings.Add($"Typed NX attribute '{attribute.Title}' has leading or trailing whitespace and remains native evidence.");
-                continue;
-            }
-            if (properties.Any(pair => pair.Key.Equals(attribute.Title, StringComparison.OrdinalIgnoreCase)))
-            {
-                nativeOnly.Add(new NativeOnlyAttribute("typed", attribute.Title, attribute.ValueType,
-                    "property_name_collision", attribute.Unit, attribute.Category));
-                warnings.Add($"Typed NX attribute '{attribute.Title}' conflicts with a normalized property and remains native evidence.");
-                continue;
-            }
-            var value = TypedAttributeValue(attribute);
-            if (value is null)
-            {
-                nativeOnly.Add(new NativeOnlyAttribute("typed", attribute.Title, attribute.ValueType,
-                    "unsupported_scalar_value", attribute.Unit, attribute.Category));
-                warnings.Add($"Typed NX attribute '{attribute.Title}' has no supported scalar value and remains native evidence.");
-                continue;
-            }
-            properties[attribute.Title] = value;
-            promoted.Add(new PromotedNxAttribute(attribute.Title, attribute.ValueType, attribute.Unit, attribute.Category));
-        }
-        return new(promoted, nativeOnly);
-    }
-
-    private static JsonNode? TypedAttributeValue(NxAttribute attribute) =>
-        attribute.ValueType.Trim().ToLowerInvariant() switch
-        {
-            "string" or "reference" or "time" when attribute.StringValue is not null =>
-                JsonValue.Create(attribute.StringValue),
-            "real" or "number" when attribute.NumberValue is not null =>
-                JsonValue.Create(attribute.NumberValue.Value),
-            "integer" when attribute.IntegerValue is not null => JsonValue.Create(attribute.IntegerValue.Value),
-            "boolean" when attribute.BooleanValue is not null => JsonValue.Create(attribute.BooleanValue.Value),
-            _ => null
-        };
-
-    private sealed record PromotedNxAttribute(string Property, string ValueType, string? Unit, string? Category);
-    private sealed record NativeOnlyAttribute(string Source, string Title, string? ValueType, string Reason, string? Unit, string? Category);
-    private sealed record TypedAttributePromotion(IReadOnlyList<PromotedNxAttribute> Promoted, IReadOnlyList<NativeOnlyAttribute> NativeOnly);
-
-    private static bool IsResolved(string state) => state.Equals("loaded", StringComparison.OrdinalIgnoreCase) || state.Equals("resolved", StringComparison.OrdinalIgnoreCase);
     private static JsonObject Point(Point3 p) => new() { ["x_mm"] = p.XMm, ["y_mm"] = p.YMm, ["z_mm"] = p.ZMm };
-    private static JsonObject Box(Bounds3? b) => new() { ["x_mm"] = Math.Max(0, b?.Size.XMm ?? 0), ["y_mm"] = Math.Max(0, b?.Size.YMm ?? 0), ["z_mm"] = Math.Max(0, b?.Size.ZMm ?? 0) };
-    private static JsonObject Topology(NxTopology x) => new() { ["solid_count"] = x.SolidCount, ["shell_count"] = x.SheetBodyCount, ["face_count"] = x.FaceCount, ["edge_count"] = x.EdgeCount, ["vertex_count"] = x.VertexCount };
-    private static string? FeatureKey(string value) => value.ToLowerInvariant() switch { var x when x.Contains("hole") => "hole", var x when x.Contains("fillet") || x.Contains("blend") => "fillet", var x when x.Contains("chamfer") => "chamfer", var x when x.Contains("extrude") => "extrusion", var x when x.Contains("revolve") => "revolution", var x when x.Contains("pattern") || x.Contains("instance") => "pattern", var x when x.Contains("thread") => "thread", var x when x.Contains("pocket") => "pocket", _ => null };
+    private static JsonObject Topology(NxTopology x) => new() { ["solid_count"] = x.SolidCount, ["sheet_body_count"] = x.SheetBodyCount, ["face_count"] = x.FaceCount, ["edge_count"] = x.EdgeCount, ["vertex_count"] = x.VertexCount };
+    private static string? FeatureKey(string value) => value.ToLowerInvariant() switch
+    {
+        var x when x.Contains("hole") => "hole", var x when x.Contains("fillet") || x.Contains("blend") => "fillet",
+        var x when x.Contains("chamfer") => "chamfer", var x when x.Contains("extrude") => "extrusion", var x when x.Contains("revolve") => "revolution",
+        var x when x.Contains("pattern") || x.Contains("instance") => "pattern", var x when x.Contains("thread") => "thread", var x when x.Contains("pocket") => "pocket",
+        _ => null
+    };
     private static string FeatureType(string value) => FeatureKey(value) switch
     {
         "hole" => "HOLE", "fillet" => "FILLET", "chamfer" => "CHAMFER", "extrusion" => "EXTRUSION",
-        "revolution" => "REVOLVE", "pattern" => "PATTERN", "thread" => "THREAD", "pocket" => "POCKET",
+        "revolution" => "REVOLUTION", "pattern" => "PATTERN", "thread" => "THREAD", "pocket" => "EXTRUSION",
         _ => value.ToLowerInvariant() switch
         {
             var x when x.Contains("sketch") => "SKETCH", var x when x.Contains("shell") => "SHELL",
             var x when x.Contains("loft") || x.Contains("thru_curves") => "LOFT", var x when x.Contains("sweep") || x.Contains("swept") => "SWEEP",
             var x when x.Contains("draft") || x.Contains("taper") => "DRAFT", var x when x.Contains("boolean") || x.Contains("unite") || x.Contains("subtract") || x.Contains("intersect") => "BOOLEAN",
-            var x when x.Contains("boss") => "BOSS", var x when x.Contains("slot") => "SLOT", _ => "UNKNOWN_FEATURE"
+            var x when x.Contains("boss") => "BOSS", var x when x.Contains("slot") => "SLOT", _ => "OTHER"
         }
     };
-    private static JsonObject Feature(NxFeature x) => new() { ["persistent_id"] = x.Id, ["name"] = x.Name, ["type"] = FeatureType(x.Type), ["properties"] = NxPropertyResolver.FeatureProperties(x) };
-    private static JsonObject Expression(NxExpression x) => new() { ["name"] = x.Name, ["display_name"] = x.Name, ["value"] = x.Value, ["unit"] = x.Unit, ["expression"] = x.Formula, ["is_key"] = false, ["is_user"] = x.IsUserExpression, ["native_name"] = x.Name };
-    private static JsonObject NativeExpression(NxExpression x) => new() { ["name"] = x.Name, ["formula"] = x.Formula, ["value"] = x.Value, ["unit"] = x.Unit, ["value_type"] = x.ValueType, ["text_value"] = x.TextValue, ["boolean_value"] = x.BooleanValue, ["description"] = x.Description };
-    private static string DependencyStatus(string state) => state.ToLowerInvariant() switch { "loaded" or "resolved" => "resolved", "missing" => "missing", _ => "unresolved" };
-    private static JsonArray ComponentGroups(IReadOnlyList<NxOccurrence> occurrences) => new(occurrences
-        .GroupBy(item => new ComponentGroupKey(item.ParentId, item.PrototypeId, item.PrototypePath, item.PartNumber, item.Revision,
-            item.ReferenceSet, item.Arrangement, item.LoadState, item.Suppressed, item.Visible,
-            item.ReferenceOnly, item.Substitute, item.DocumentKind, item.RepresentationMode, item.PositionStatus))
-        .Select(group => new JsonObject
-        {
-            ["parent_occurrence_id"] = group.Key.ParentId,
-            ["native_prototype_id"] = group.Key.PrototypeId,
-            ["prototype_path"] = group.Key.PrototypePath,
-            ["part_number"] = group.Key.PartNumber,
-            ["revision"] = group.Key.Revision,
-            ["reference_set"] = group.Key.ReferenceSet,
-            ["configuration"] = group.Key.Arrangement,
-            ["load_state"] = group.Key.LoadState,
-            ["suppressed"] = group.Key.Suppressed,
-            ["visible"] = group.Key.Visible,
-            ["reference"] = group.Key.ReferenceOnly,
-            ["substitute"] = group.Key.Substitute,
-            ["document_kind"] = group.Key.DocumentKind,
-            ["representation_mode"] = group.Key.RepresentationMode,
-            ["position_status"] = group.Key.PositionStatus,
-            ["quantity"] = group.Count(),
-            ["occurrence_ids"] = new JsonArray(group.Select(item => (JsonNode?)JsonValue.Create(item.Id)).ToArray())
-        }).ToArray());
-    private static JsonObject Component(NxOccurrence x)
-    {
-        var result = new JsonObject { ["occurrence_id"] = x.Id, ["parent_occurrence_id"] = x.ParentId, ["name"] = x.Name, ["part_number"] = x.PartNumber, ["revision"] = x.Revision, ["quantity"] = 1, ["bom_structure"] = x.ReferenceOnly is null ? null : x.ReferenceOnly == true ? "REFERENCE" : "NORMAL", ["suppressed"] = x.Suppressed, ["visible"] = x.Visible, ["reference"] = x.ReferenceOnly, ["substitute"] = x.Substitute, ["configuration"] = x.Arrangement, ["reference_set"] = x.ReferenceSet, ["native_prototype_id"] = x.PrototypeId, ["dependency_status"] = DependencyStatus(x.LoadState), ["dependency_document"] = x.PrototypePath, ["dependency_external"] = false, ["material"] = x.Physical?.Material, ["mass_kg"] = x.Physical?.MassKg };
-        result["description"] = x.Description;
-        if (x.Bom is { } bom)
-        {
-            if (bom.QuantityType == "Integer" && bom.Quantity is >= 0 and <= int.MaxValue && bom.Quantity == Math.Truncate(bom.Quantity.Value))
-                result["quantity"] = (int)bom.Quantity.Value;
-            if (bom.Structure is not null) result["bom_structure"] = bom.Structure;
-            if (bom.Excluded == true) result["is_bom_occurrence"] = false;
-        }
-        if (!x.IncludedInReferenceSet) result["is_bom_occurrence"] = false;
-        if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;
-        if (x.SiblingOrder is not null) result["occurrence_order"] = x.SiblingOrder;
-        if (!string.IsNullOrWhiteSpace(x.RepresentationMode)) result["representation_mode"] = x.RepresentationMode;
-        if (!string.IsNullOrWhiteSpace(x.PositionStatus)) result["position_status"] = x.PositionStatus;
-        return result;
-    }
-    private static JsonObject Occurrence(NxOccurrence x)
-    {
-        var result = new JsonObject { ["id"] = x.Id, ["name"] = x.Name, ["prototype_id"] = x.PrototypeId, ["parent_id"] = x.ParentId, ["prototype_path"] = x.PrototypePath, ["document_kind"] = x.DocumentKind, ["transform"] = new JsonArray(x.Transform.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()), ["suppressed"] = x.Suppressed, ["visible"] = x.Visible, ["load_state"] = x.LoadState, ["reference_set"] = x.ReferenceSet, ["arrangement"] = x.Arrangement, ["attributes"] = x.Attributes is null ? new JsonObject() : new JsonObject(x.Attributes.Select(p => KeyValuePair.Create(p.Key, CopyScalar(p.Value)))), ["typed_attributes"] = new JsonArray((x.TypedAttributes ?? []).Select(Attribute).ToArray()), ["physical"] = x.Physical is null ? null : NativePhysical(x.Physical) };
-        result["part_number"] = x.PartNumber;
-        result["revision"] = x.Revision;
-        result["description"] = x.Description;
-        result["reference_only"] = x.ReferenceOnly;
-        if (!x.IncludedInReferenceSet) result["included_in_reference_set"] = false;
-        result["substitute"] = x.Substitute;
-        result["prototype_attributes"] = new JsonArray((x.PrototypeAttributes ?? []).Select(Attribute).ToArray());
-        if (x.OwnPhysical is not null) result["own_physical"] = NativePhysical(x.OwnPhysical);
-        if (x.Bom is not null) result["bom"] = System.Text.Json.JsonSerializer.SerializeToNode(x.Bom,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-        if (x.Color is not null) result["color"] = new JsonArray(x.Color.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
-        if (x.HasOwnGeometry) result["has_own_geometry"] = true;
-        if (x.SiblingOrder is not null) result["sibling_order"] = x.SiblingOrder;
-        if (!string.IsNullOrWhiteSpace(x.LoadDiagnostic)) result["load_diagnostic"] = x.LoadDiagnostic;
-        if (!string.IsNullOrWhiteSpace(x.RepresentationMode)) result["representation_mode"] = x.RepresentationMode;
-        if (!string.IsNullOrWhiteSpace(x.PositionStatus)) result["position_status"] = x.PositionStatus;
-        return result;
-    }
-    private static JsonObject RootAttributes(IReadOnlyDictionary<string, JsonNode?>? attributes) => attributes is null
-        ? new JsonObject()
-        : new JsonObject(attributes.Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
-    private static JsonObject Sheet(NxDrawingSheet x) => new() { ["id"] = x.Id, ["name"] = x.Name, ["page"] = x.Page, ["width_mm"] = x.WidthMm, ["height_mm"] = x.HeightMm, ["view_count"] = x.ViewCount, ["title_block_attributes"] = x.TitleBlockAttributes is null ? new JsonObject() : new JsonObject(x.TitleBlockAttributes.Select(p => KeyValuePair.Create(p.Key, CopyScalar(p.Value)))) };
-    private static JsonObject Attribute(NxAttribute x) => new() { ["title"] = x.Title, ["value_type"] = x.ValueType, ["string_value"] = x.StringValue, ["number_value"] = x.NumberValue, ["integer_value"] = x.IntegerValue, ["boolean_value"] = x.BooleanValue, ["unit"] = x.Unit, ["category"] = x.Category, ["array_index"] = x.ArrayIndex, ["is_array"] = x.IsArray };
     private static JsonObject PromotedAttribute(PromotedNxAttribute x) => new() { ["property"] = x.Property, ["value_type"] = x.ValueType, ["unit"] = x.Unit, ["category"] = x.Category };
     private static JsonObject NativeOnlyAttributeJson(NativeOnlyAttribute x) => new() { ["source"] = x.Source, ["title"] = x.Title, ["value_type"] = x.ValueType, ["reason"] = x.Reason, ["unit"] = x.Unit, ["category"] = x.Category };
     private static JsonObject NativePhysical(NxPhysical x) => new() { ["volume_mm3"] = x.VolumeMm3, ["surface_area_mm2"] = x.SurfaceAreaMm2, ["mass_kg"] = x.MassKg, ["density_kg_m3"] = x.DensityKgM3, ["material"] = x.Material, ["bounds"] = x.Bounds is null ? null : new JsonObject { ["min"] = Point(x.Bounds.Min), ["max"] = Point(x.Bounds.Max) }, ["center_of_mass"] = x.CenterOfMass is null ? null : Point(x.CenterOfMass) };
     private static JsonObject Body(NxBody x) => new() { ["id"] = x.Id, ["name"] = x.Name, ["kind"] = x.Kind, ["visible"] = x.Visible, ["layer_visible"] = x.LayerVisible, ["physical"] = x.Physical is null ? null : NativePhysical(x.Physical) };
-    private static JsonObject Pmi(NxPmiEntity x) => new() { ["id"] = x.Id, ["type"] = x.Type, ["text"] = x.Text, ["value"] = x.Value, ["unit"] = x.Unit, ["properties"] = x.Properties?.DeepClone() ?? new JsonObject() };
-    private static JsonObject DrawingEntity(NxDrawingEntity x)
-    {
-        var result = NxDrawingProperties.Normalize(x);
-        result["type"] = NormalizedDrawingType(x.Type);
-        return result;
-    }
-    private static string NormalizedDrawingType(string value) => value.Trim().ToUpperInvariant() switch
-    {
-        "DIMENSION" => "DIMENSION", "TOLERANCE" => "TOLERANCE",
-        "ANNOTATION" or "NOTE" or "TITLE_BLOCK_CELL" => "ANNOTATION",
-        "VIEW" => "VIEW", "GDT" => "GDT", "WELD" => "WELD", "FINISH" => "FINISH",
-        "BALLOON" => "BALLOON", "CENTERLINE" => "CENTERLINE", "CENTER_MARK" => "CENTER_MARK",
-        "COSMETIC" => "COSMETIC", _ => "UNKNOWN_ENTITY"
-    };
-    private sealed record ComponentGroupKey(string? ParentId, string PrototypeId, string? PrototypePath, string? PartNumber, string? Revision,
-        string? ReferenceSet, string? Arrangement, string LoadState, bool Suppressed, bool Visible,
-        bool? ReferenceOnly, bool? Substitute, string? DocumentKind, string? RepresentationMode, string? PositionStatus);
-    private static JsonNode? CopyScalar(JsonNode? value) => value is JsonValue ? value.DeepClone() : value is JsonArray a && a.All(x => x is JsonValue) ? a.DeepClone() : JsonValue.Create(value?.ToJsonString());
 }
-
-

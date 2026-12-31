@@ -6,6 +6,9 @@ namespace Modelryx.NX.Core;
 /// <summary>Policy-derived BOMs; the snapshot remains the unmodified native occurrence evidence.</summary>
 public static class NxBomBuilder
 {
+    /// <summary>The rules that made the rows. Parts only merges equal parts with the same configuration and quantity type.</summary>
+    public const string Policy = "nx-bom-v2";
+
     public static JsonArray Build(IReadOnlyList<NxOccurrence> occurrences)
     {
         NxAssemblyGraph.Validate(occurrences);
@@ -63,10 +66,10 @@ public static class NxBomBuilder
             return (JsonNode)result;
         }).ToArray();
         return new JsonArray(
-            new JsonObject { ["name"] = "STRUCTURED", ["source"] = "native-occurrences", ["policy_version"] = "nx-bom-v2",
+            new JsonObject { ["name"] = "STRUCTURED", ["type"] = "STRUCTURED",
                 ["rows"] = new JsonArray(Structured("", 1, false).ToArray()) },
-            new JsonObject { ["name"] = "PARTS_ONLY", ["source"] = "native-occurrences", ["policy_version"] = "nx-bom-v2",
-                ["aggregation"] = "prototype-configuration-and-quantity", ["rows"] = new JsonArray(parts) });
+            new JsonObject { ["name"] = "PARTS_ONLY", ["type"] = "PARTS_ONLY",
+                ["rows"] = new JsonArray(parts) });
     }
 
     private static string? Structure(NxOccurrence item) => item.Bom?.Structure?.Trim().ToUpperInvariant();
