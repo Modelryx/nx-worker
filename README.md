@@ -58,8 +58,9 @@ for STEP/GLB conversion. The legacy shared `MODELRYX_INTERNAL_WORKER_KEY` is sti
 
 For diagnostics or native development, use `scripts/Start-NxWorker.ps1 -Build -EnableDevelopmentNativeProcessing`.
 The launcher reads the NX checkout's `.env` by default and supports `-EnvironmentFile` and `-Dotnet`.
-It listens on `http://0.0.0.0:5094` by default (5092 is the Solid Edge worker's port); override
-with `-ListenUrl`, and firewall the port from public networks.
+It listens on `http://127.0.0.1:5094` by default, so only programs on this computer can reach it. When
+Modelryx runs in Docker or on another computer, use `-ListenUrl http://0.0.0.0:5094` and firewall the
+port from public networks. (5092 is the Solid Edge worker's port.)
 
 ## Register with Modelryx
 

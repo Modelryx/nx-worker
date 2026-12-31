@@ -556,15 +556,15 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
             // but cannot recover per-component identities and is qualified separately.
             foreach (var componentBundle in (hasBundle ? new[] { true } : []).Concat(hasStep ? [false] : []))
             {
+                using var conversion = CancellationTokenSource.CreateLinkedTokenSource(token);
+                conversion.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(
+                    (job.Request.ExpiresAt - DateTimeOffset.UtcNow).TotalMilliseconds, 0, uint.MaxValue - 1d)));
                 var validatingBindings = false;
                 try
                 {
                     token.ThrowIfCancellationRequested();
                     if (DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
                         throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.");
-                    using var conversion = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    conversion.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp(
-                        (job.Request.ExpiresAt - DateTimeOffset.UtcNow).TotalMilliseconds, 0, uint.MaxValue - 1d)));
                     var converted = componentBundle
                         ? await stepWorker.ConvertComponentBundleToGlbAsync(bundlePath, directPath, conversion.Token)
                         : await stepWorker.ConvertStepToGlbAsync(stepPath, directPath, conversion.Token);
@@ -596,7 +596,8 @@ public sealed class JobProcessor(JobQueue queue, JobStore store, JobCancellation
                 {
                     if (File.Exists(directPath)) File.Delete(directPath);
                     if (error is OperationCanceledException && token.IsCancellationRequested) throw;
-                    if (DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
+                    // The timer can fire a few milliseconds before ExpiresAt, so the clock alone is not enough.
+                    if (conversion.IsCancellationRequested || DateTimeOffset.UtcNow >= job.Request.ExpiresAt)
                         throw new TimeoutException("STEP-to-GLB conversion stopped when the job expired.", error);
                     if (componentBundle && hasStep)
                         outputWarnings.Add($"Assembly component preview failed; trying whole-assembly STEP fallback: {error.Message}");

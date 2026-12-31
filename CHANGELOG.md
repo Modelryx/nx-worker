@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zero placeholders. `nx.snapshot.json` does not change.
 - PMI and drawing dimensions have their value and signed limits in mm or degrees. Numbers that NX
   keeps for a tolerance that the dimension does not show are no longer sent as limits.
+- The launcher listens on `127.0.0.1` by default. Add `-ListenUrl http://0.0.0.0:5094` when Modelryx
+  runs in Docker or on another computer.
+- Every STEP-to-GLB conversion has its own key, so an old failure is not returned for the same file.
+  A conversion that is no longer needed is cancelled at the STEP server.
+- When a job expires during a component conversion, the worker no longer starts a second conversion.
 - Modelryx owns retries of native timeouts: an `NX_ADAPTER_TIMEOUT` job fails once as retryable
   instead of being retried by the worker (`Worker__RetryTimeouts=true` restores worker retries).
   Native runs and STEP-to-GLB conversions stop at the job's `expiresAt`.
