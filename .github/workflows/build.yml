@@ -47,7 +47,7 @@ jobs:
       run: dotnet run --project tests/Modelryx.NX.Tests/Modelryx.NX.Tests.csproj --configuration Release --no-build
 
     - name: Setup Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
