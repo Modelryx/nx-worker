@@ -312,6 +312,25 @@ try
                stepHandler.UsedWorkerKey && stepHandler.UsedIdempotencyKey,
             "STEP worker fallback submits authenticated idempotent conversion and validates its GLB response");
     }
+    // A conversion that nobody waits for is cancelled, and the same file never joins an older conversion.
+    var heldHandler = new StepWorkerHandler(MinimalGlb(), hold: true);
+    using (var heldHttp = new HttpClient(heldHandler))
+    {
+        var client = new StepWorkerClient(heldHttp, stepConfiguration);
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            try
+            {
+                await client.ConvertStepToGlbAsync(stepSource, Path.Combine(root, "held.glb"), stop.Token);
+                throw new Exception("A cancelled STEP conversion returned.");
+            }
+            catch (OperationCanceledException) { }
+            Assert(heldHandler.Requests.Count(value => value == "POST api/v1/jobs/step-job/cancel") == attempt,
+                "an abandoned conversion is cancelled at the STEP server");
+        }
+        Assert(heldHandler.Keys.Count == 2 && heldHandler.Keys.Distinct().Count() == 2, "each conversion has its own key");
+    }
     var unconfiguredStep = await new StepWorkerClient(new HttpClient(new StepWorkerHandler(MinimalGlb())),
         new ConfigurationBuilder().AddInMemoryCollection().Build())
         .ConvertStepToGlbAsync(stepSource, Path.Combine(root, "not-created.glb"), CancellationToken.None);
@@ -1457,10 +1476,12 @@ internal sealed class GatedUploadStream(byte[] content) : MemoryStream(content)
 }
 
 internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = null, string? validJobMarker = null,
-    bool supportsComponents = true, byte[]? stepGlb = null, bool failComponents = false, TimeSpan? componentDelay = null) : HttpMessageHandler
+    bool supportsComponents = true, byte[]? stepGlb = null, bool failComponents = false, TimeSpan? componentDelay = null,
+    bool hold = false) : HttpMessageHandler
 {
     private byte[]? _activeGlb;
     public List<string> Requests { get; } = [];
+    public List<string> Keys { get; } = [];
     public bool UsedWorkerKey { get; private set; }
     public bool UsedIdempotencyKey { get; private set; }
     public bool UsedComponentUpload { get; private set; }
@@ -1473,6 +1494,7 @@ internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = nul
         UsedWorkerKey |= request.Headers.TryGetValues("X-Modelryx-Worker-Key", out var key) && key.Single() == "step-worker-key";
         UsedIdempotencyKey |= request.Headers.TryGetValues("Idempotency-Key", out var idempotency) &&
             (idempotency.Single().StartsWith("nx-step:", StringComparison.Ordinal) || idempotency.Single().StartsWith("nx-components:", StringComparison.Ordinal));
+        if (idempotency is not null) Keys.Add(idempotency.Single());
         if (request.Method == HttpMethod.Get && path == "capabilities")
             return Json(supportsComponents ? "{\"capabilities\":{\"component_bundle_to_glb\":true,\"component_bundle_input_units\":[\"millimeter\"]}}" : "{\"capabilities\":{\"component_bundle_to_glb\":true}}");
         if (request.Method == HttpMethod.Post && path == "api/v1/jobs")
@@ -1485,8 +1507,10 @@ internal sealed class StepWorkerHandler(byte[] glb, byte[]? conflictingGlb = nul
             if (component && failComponents) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             _activeGlb = !component && stepGlb is not null ? stepGlb :
                 validJobMarker is null || submittedSource.Contains(validJobMarker) ? glb : conflictingGlb ?? glb;
-            return Json("{\"id\":\"step-job\",\"state\":\"READY\",\"error\":null}");
+            return Json(hold ? "{\"id\":\"step-job\",\"state\":\"QUEUED\",\"error\":null}" : "{\"id\":\"step-job\",\"state\":\"READY\",\"error\":null}");
         }
+        if (hold && path is "api/v1/jobs/step-job" or "api/v1/jobs/step-job/cancel")
+            return Json("{\"id\":\"step-job\",\"state\":\"PROCESSING\",\"error\":null}");
         if (request.Method == HttpMethod.Get && path == "api/v1/jobs/step-job/glb")
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(_activeGlb ?? glb) };
         return new HttpResponseMessage(HttpStatusCode.NotFound);

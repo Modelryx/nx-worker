@@ -6,7 +6,7 @@ param(
     [string]$StepWorkerApiKey = '',
     [string]$EnvironmentFile = '',
     [string]$StepWorkerUrl = '',
-    [string]$ListenUrl = 'http://0.0.0.0:5094',
+    [string]$ListenUrl = 'http://127.0.0.1:5094',
     [string]$DataDirectory = '',
     [string]$RuntimeDirectory = '',
     [string[]]$RequiredLicenseFeature = @(),
