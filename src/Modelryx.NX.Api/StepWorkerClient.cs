@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using Modelryx.NX.Core;
@@ -66,25 +65,49 @@ public sealed class StepWorkerClient(HttpClient http, IConfiguration configurati
                 throw new InvalidOperationException("STEP worker does not advertise millimeter component-bundle conversion.");
         }
         await using var input = File.OpenRead(sourcePath);
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(input, deadline.Token)).ToLowerInvariant();
-        input.Position = 0;
         using var content = new MultipartFormDataContent();
         content.Add(new StreamContent(input), "source", filename);
         using var submission = CreateRequest(HttpMethod.Post, "api/v1/jobs");
         submission.Content = content;
-        submission.Headers.Add("Idempotency-Key", idempotencyPrefix + hash);
+        // Each conversion has its own key. With the hash of the file as key, the STEP server returned an old
+        // failure for the same file, and cancelling could stop the conversion of another job.
+        submission.Headers.Add("Idempotency-Key", $"{idempotencyPrefix}{Guid.NewGuid():N}");
         using var submitted = await http.SendAsync(submission, deadline.Token);
         submitted.EnsureSuccessStatusCode();
         var job = await submitted.Content.ReadFromJsonAsync<StepConversionJob>(cancellationToken: deadline.Token)
             ?? throw new InvalidDataException("STEP converter returned an empty response.");
-        while (job.State is "QUEUED" or "PROCESSING")
+        var jobPath = $"api/v1/jobs/{Uri.EscapeDataString(job.Id)}";
+        try
         {
-            await Task.Delay(poll, deadline.Token);
-            using var statusRequest = CreateRequest(HttpMethod.Get, $"api/v1/jobs/{Uri.EscapeDataString(job.Id)}");
-            using var statusResponse = await http.SendAsync(statusRequest, deadline.Token);
-            statusResponse.EnsureSuccessStatusCode();
-            job = await statusResponse.Content.ReadFromJsonAsync<StepConversionJob>(cancellationToken: deadline.Token)
-                ?? throw new InvalidDataException("STEP converter returned an empty status.");
+            while (job.State is "QUEUED" or "PROCESSING")
+            {
+                await Task.Delay(poll, deadline.Token);
+                using var statusRequest = CreateRequest(HttpMethod.Get, jobPath);
+                using var statusResponse = await http.SendAsync(statusRequest, deadline.Token);
+                statusResponse.EnsureSuccessStatusCode();
+                job = await statusResponse.Content.ReadFromJsonAsync<StepConversionJob>(cancellationToken: deadline.Token)
+                    ?? throw new InvalidDataException("STEP converter returned an empty status.");
+            }
+        }
+        catch
+        {
+            // Nobody waits for the conversion any more. The STEP server would go on until its own limit.
+            await CancelAsync();
+            throw;
+        }
+        async Task CancelAsync()
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            try
+            {
+                using var cancel = CreateRequest(HttpMethod.Post, jobPath + "/cancel");
+                using var response = await http.SendAsync(cancel, limit.Token);
+                response.EnsureSuccessStatusCode();
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+            {
+                logger?.LogWarning("{Path} could not be cancelled: {Reason}", jobPath, error.Message);
+            }
         }
         if (job.State != "READY") throw new InvalidOperationException($"STEP conversion {job.Id} failed: {job.Error}");
         var completed = false;
